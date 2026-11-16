@@ -2,7 +2,6 @@ import { HttpErrorResponse, HttpInterceptorFn, HttpRequest } from '@angular/comm
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, switchMap, throwError } from 'rxjs';
-import { StorageService } from '../services/storage.service';
 import { AuthService } from '../services/auth.service';
 import { ToastService } from '../services/toast.service';
 
@@ -12,12 +11,12 @@ const withToken = (req: HttpRequest<unknown>, token: string | null) =>
 const isAuthCall = (url: string) => url.includes('/api/auth/');
 
 /**
- * Adds the access token and handles auth failures in one place (PLAN.md 2.9, 5.1):
- * - 401: retry once with a refreshed token; if the session can't be renewed, sign out and go to /login.
+ * Adds the in-memory access token and handles auth failures in one place (PLAN.md 2.9, 5.1, 11.2):
+ * - 401: retry once with a token refreshed from the HttpOnly cookie; if the session can't be renewed,
+ *   sign out and go to /login.
  * - 403: tell the user, so no screen fails silently.
  */
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
-  const storageService = inject(StorageService);
   const authService = inject(AuthService);
   const router = inject(Router);
   const toast = inject(ToastService);
@@ -28,7 +27,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
     router.navigate(['/login'], { queryParams: { returnUrl: router.url } });
   };
 
-  const token = storageService.getToken();
+  const token = authService.accessToken();
   return next(withToken(req, token)).pipe(
     catchError((err: unknown) => {
       if (!(err instanceof HttpErrorResponse) || isAuthCall(req.url)) {
@@ -41,7 +40,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
       if (err.status !== 401 || !token) {
         return throwError(() => err);
       }
-      if (!storageService.getRefreshToken()) {
+      if (!authService.hasSessionCookie()) {
         endSession();
         return throwError(() => err);
       }

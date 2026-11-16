@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { HttpTestingController } from '@angular/common/http/testing';
 
 import { ChatComponent } from './chat.component';
-import { StorageService } from '../../services/storage.service';
+import { AuthService } from '../../services/auth.service';
 import { provideTestDefaults } from '../../../testing/test-providers';
 import { anAuthUser } from '../../../testing/fixtures';
 
@@ -10,8 +10,9 @@ describe('ChatComponent', () => {
   async function setup() {
     TestBed.configureTestingModule({
       imports: [ChatComponent],
-      providers: [...provideTestDefaults(), { provide: StorageService, useValue: { getUser: () => anAuthUser() } }],
+      providers: provideTestDefaults(),
     });
+    TestBed.inject(AuthService).user.set(anAuthUser());
     const http = TestBed.inject(HttpTestingController);
     const fixture = TestBed.createComponent(ChatComponent);
     fixture.componentRef.setInput('receiverId', 'seller-1');

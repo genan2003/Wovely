@@ -2,6 +2,7 @@ package com.wovely.products.controllers;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -28,6 +29,7 @@ import com.wovely.products.support.TestTokens;
 class ReviewControllerTest extends SecuredWebMvcTest {
 
     @MockitoBean ReviewRepository reviewRepository;
+    @MockitoBean com.wovely.common.media.MediaClient mediaClient;
     @MockitoBean com.wovely.products.clients.PurchaseVerificationClient purchaseVerification;
 
     static final String REVIEW = """
@@ -104,13 +106,43 @@ class ReviewControllerTest extends SecuredWebMvcTest {
 
     @Test
     void reviewsAreValidated() throws Exception {
-        String sevenPhotos = "[" + String.join(",", java.util.Collections.nCopies(7, "\"https://x.test/a.jpg\"")) + "]";
+        String sevenPhotos = "[" + String.join(",", java.util.Collections.nCopies(7, "{\"mediaId\":\"m\",\"alt\":\"a\"}")) + "]";
         for (String body : new String[] { "{\"productId\":\"p-1\"}", "{\"productId\":\"p-1\",\"rating\":0}",
-                "{\"rating\":4}", "{\"productId\":\"p-1\",\"rating\":4,\"photoUrls\":" + sevenPhotos + "}" }) {
+                "{\"rating\":4}", "{\"productId\":\"p-1\",\"rating\":4,\"photos\":" + sevenPhotos + "}",
+                "{\"productId\":\"p-1\",\"rating\":4,\"photos\":[{\"mediaId\":\"m-1\",\"alt\":\" \"}]}",
+                "{\"productId\":\"p-1\",\"rating\":4,\"photoUrls\":[\"https://x.test/a.jpg\"]}" }) {
             mvc.perform(post("/api/reviews").header(AUTH, bearer(TestTokens.buyer()))
                     .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest());
         }
+        verify(reviewRepository, never()).save(any());
+    }
+
+    // ------------------------------------------------------------------ photos (PLAN.md 7.2)
+
+    @Test
+    void reviewPhotosAreTheReviewersOwnUploadsAttachedToTheReview() throws Exception {
+        when(mediaClient.attach(eq(TestTokens.BUYER_ID), eq("REVIEW"), eq(java.util.List.of("m-1")), org.mockito.ArgumentMatchers.startsWith("review:")))
+            .thenReturn(java.util.List.of(new com.wovely.common.events.MediaRef("m-1", "REVIEW", "image/jpeg", 480, 640,
+                java.util.Map.of("thumb", "/img/t", "card", "/img/c", "full", "/img/f"))));
+        when(reviewRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        mvc.perform(post("/api/reviews").header(AUTH, bearer(TestTokens.buyer())).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"productId\":\"p-1\",\"rating\":5,\"photos\":[{\"mediaId\":\"m-1\",\"alt\":\"Basket in the hall\"}]}"))
+            .andExpect(status().isCreated())
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.photos[0].alt").value("Basket in the hall"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.photos[0].urls.thumb").value("/img/t"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.photoUrls[0]").value("/img/c"));
+    }
+
+    @Test
+    void someoneElsesPhotoMakesTheReview403AndNothingIsSaved() throws Exception {
+        when(mediaClient.attach(any(), any(), any(), any()))
+            .thenThrow(com.wovely.common.error.ApiException.forbidden("Photo m-9 belongs to someone else"));
+        mvc.perform(post("/api/reviews").header(AUTH, bearer(TestTokens.buyer())).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"productId\":\"p-1\",\"rating\":5,\"photos\":[{\"mediaId\":\"m-9\",\"alt\":\"x\"}]}"))
+            .andExpect(status().isForbidden())
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message").value("Photo m-9 belongs to someone else"));
         verify(reviewRepository, never()).save(any());
     }
 }

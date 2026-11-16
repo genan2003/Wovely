@@ -42,12 +42,17 @@ test('a wrong password can be corrected without reloading', async ({ page }) => 
 test('an expired session sends the user to login with a notice', async ({ page }) => {
   await signIn(page, 'buyer');
   await mockShop(page);
+  // start-up renews the session from the cookie; by the next refresh the cookie has expired too
+  let refreshes = 0;
+  await page.route(/\/api\/auth\/refresh$/, (route) =>
+    ++refreshes === 1 ? route.fallback() : route.fulfill({ status: 401, json: { message: 'Invalid refresh token' } }));
   await page.route(/\/api\/user\/profile\//, (route) => route.fulfill({ status: 401, json: {} }));
 
   await page.goto('/settings');
 
   await expect(page).toHaveURL(/\/login\?returnUrl=/);
   await expect(page.getByText('Your session has expired')).toBeVisible();
+  expect(refreshes).toBe(2);
 });
 
 /** PLAN.md 5.3 — no browser dialogs anywhere in a destructive flow. */

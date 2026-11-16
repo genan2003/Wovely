@@ -13,6 +13,7 @@
 		<module>wovely</module>
 		<module>products</module>
 		<module>inventory</module>
+		<module>media</module>
 		<module>gateway</module>
 	</modules>
 </project>

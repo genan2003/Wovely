@@ -23,6 +23,11 @@ public class InternalHttpClientConfig {
     RestTemplate restTemplate(@Value("${wovely.internal.apiKey:}") String apiKey,
             @Value("${wovely.internal.connectTimeoutMs:2000}") long connectMs,
             @Value("${wovely.internal.readTimeoutMs:5000}") long readMs) {
+        return internalClient(apiKey, connectMs, readMs);
+    }
+
+    /** An internal client with its own timeouts, for calls known to take longer (e.g. media imports). */
+    public static RestTemplate internalClient(String apiKey, long connectMs, long readMs) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofMillis(connectMs));
         factory.setReadTimeout(Duration.ofMillis(readMs));

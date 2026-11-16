@@ -1,0 +1,52 @@
+@startuml listing-photos
+!include ../_theme.puml
+title Listing photos: attach on save, release on removal, legacy import
+
+' Derived from: products services/ListingService#applyImages, services/ListingImagesMigration; common media/MediaClient;
+' media InternalMediaController, MediaService#attach/#detach/#importFrom, ImageFetcher; core services/OrderImageBackfill
+autonumber
+actor "Seller" as U
+participant "SPA\n(photo uploader)" as Web
+participant "ListingService\n(products)" as Listings
+participant "MediaService\n(/internal/media)" as Media
+database "MongoDB" as DB
+
+note over U, Web
+  Photos were uploaded first (see media-upload): each is READY, owned by the
+  seller, purpose LISTING, not attached. The form requires alt text for each.
+end note
+U -> Web : orders photos, describes them, saves
+Web -> Listings ++ : PUT /api/products/seller/{id}/product/{pid}\n{images: [{mediaId, alt}, …]}  (first = cover)
+Listings -> Listings : ≤ 8, no duplicates; new = sent − stored; removed = stored − sent
+Listings -> Media ++ : POST attach {ownerId: caller, purpose: LISTING,\nids: new, attachedTo: listing:<pid>}
+alt every photo is the caller's, READY, LISTING, unattached (or already this listing's)
+  Media -> DB : media.attachedTo = listing:<pid> (guarded)
+  Media --> Listings -- : [MediaRef {id, width, height, urls}]
+  Listings -> DB : products.images = [{mediaId, alt, urls…}] (cover first)\nphotos or alt changed on an APPROVED listing → PENDING
+  Listings -> Media : POST detach {ids: removed, attachedTo: listing:<pid>}\n→ removed photos DELETED, objects deleted
+  Listings --> Web -- : 200 {images, imageUrl = cover card URL, status}
+else someone else's (403) / other purpose (400) / in use elsewhere or not ready (409)
+  Media --> Listings : error, nothing marked
+  Listings --> Web : same status and message; nothing saved
+end
+
+note over Listings, Media
+  Save fails after an attach (new listing, inventory down): MediaClient#release
+  detaches with delete=false, so the seller's uploads stay usable.
+end note
+
+== Once, for listings from before PLAN 7.2 ==
+participant "ListingImagesMigration\n(products, scheduled)" as Mig
+Mig -> DB : products with an external imageUrl (batch)
+Mig -> Media ++ : POST import {ownerId: seller, purpose: LISTING,\nsourceUrl, attachedTo: listing:<pid>}
+Media -> Media : ImageFetcher: https, allowlisted host, no redirects, ≤ 8 MB\n→ ImageSanitizer (same as uploads) → READY + attached
+Media --> Mig -- : MediaRef (same one again for the same source: idempotent)
+Mig -> DB : images = [ref + alt: listing name], legacyImageUrl = url, imageUrl unset
+note right of Mig
+  4xx (host not allowed, not an image): recorded in
+  imageMigrationError, placeholder shown, never retried.
+  5xx / unreachable: retried next round.
+  Core's OrderImageBackfill then points order-item
+  snapshots at the product's new cover.
+end note
+@enduml

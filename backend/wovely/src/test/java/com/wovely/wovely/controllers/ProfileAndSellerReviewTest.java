@@ -31,6 +31,7 @@ class ProfileAndSellerReviewTest extends SecuredWebMvcTest {
 
     @MockitoBean SellerReviewRepository sellerReviewRepository;
     @MockitoBean com.wovely.wovely.services.PurchaseVerificationService purchaseVerification;
+    @MockitoBean com.wovely.common.media.MediaClient media;
 
     @Test
     void userCanReadAndUpdateOwnProfile() throws Exception {
@@ -133,5 +134,70 @@ class ProfileAndSellerReviewTest extends SecuredWebMvcTest {
                 .andExpect(status().isBadRequest());
         }
         verify(sellerReviewRepository, never()).save(any());
+    }
+
+    // ------------------------------------------------------------------ workshop photo (PLAN.md 7.2)
+
+    private static com.wovely.common.events.MediaRef ref(String id) {
+        return new com.wovely.common.events.MediaRef(id, "AVATAR", "image/jpeg", 640, 480,
+            java.util.Map.of("thumb", "/img/t/" + id, "card", "/img/c/" + id, "full", "/img/f/" + id));
+    }
+
+    private static String workshop(String mediaId, String alt) {
+        return "{\"workshopImage\":{\"mediaId\":\"" + mediaId + "\",\"alt\":\"" + alt + "\"}}";
+    }
+
+    @Test
+    void aWorkshopPhotoIsTheMakersOwnUploadAndShowsOnTheirPublicProfile() throws Exception {
+        when(media.attach(TestTokens.SELLER_ID, "AVATAR", List.of("m-1"), "user:" + TestTokens.SELLER_ID + ":workshop"))
+            .thenReturn(List.of(ref("m-1")));
+
+        mvc.perform(put("/api/user/profile/" + TestTokens.SELLER_ID).header(AUTH, bearer(TestTokens.seller()))
+                .contentType(MediaType.APPLICATION_JSON).content(workshop("m-1", "Looms by the window")))
+            .andExpect(status().isOk());
+
+        User seller = users.get("seller");
+        assertThat(seller.getWorkshopImage().alt()).isEqualTo("Looms by the window");
+        mvc.perform(get("/api/public/users/seller/" + TestTokens.SELLER_ID))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.workshopImageUrl").value("/img/c/m-1"))
+            .andExpect(jsonPath("$.workshopImage.urls.thumb").value("/img/t/m-1"));
+        seller.setWorkshopImage(null);
+    }
+
+    @Test
+    void replacingTheWorkshopPhotoDeletesTheOldOne() throws Exception {
+        User seller = users.get("seller");
+        seller.setWorkshopImage(com.wovely.wovely.models.ProfileImage.of(ref("m-old"), "Old"));
+        when(media.attach(any(), any(), any(), any())).thenReturn(List.of(ref("m-new")));
+
+        mvc.perform(put("/api/user/profile/" + TestTokens.SELLER_ID).header(AUTH, bearer(TestTokens.seller()))
+                .contentType(MediaType.APPLICATION_JSON).content(workshop("m-new", "New")))
+            .andExpect(status().isOk());
+
+        verify(media).detachAndDelete(List.of("m-old"), "user:" + TestTokens.SELLER_ID + ":workshop");
+        seller.setWorkshopImage(null);
+    }
+
+    @Test
+    void someoneElsesPhotoIsA403AndNothingChanges() throws Exception {
+        when(media.attach(any(), any(), any(), any()))
+            .thenThrow(com.wovely.common.error.ApiException.forbidden("Photo m-9 belongs to someone else"));
+
+        mvc.perform(put("/api/user/profile/" + TestTokens.SELLER_ID).header(AUTH, bearer(TestTokens.seller()))
+                .contentType(MediaType.APPLICATION_JSON).content(workshop("m-9", "x")))
+            .andExpect(status().isForbidden());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void theOldUrlFieldAndMissingAltTextAreRefused() throws Exception {
+        for (String body : List.of("{\"workshopImageUrl\":\"https://x.test/a.jpg\"}", workshop("m-1", " "),
+                "{\"workshopImage\":{\"alt\":\"x\"}}", "{\"fullName\":42}")) {
+            mvc.perform(put("/api/user/profile/" + TestTokens.SELLER_ID).header(AUTH, bearer(TestTokens.seller()))
+                    .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest());
+        }
+        verify(media, never()).attach(any(), any(), any(), any());
     }
 }

@@ -28,8 +28,9 @@ def status(*codes):
     return f"""pm.test("status is one of [{arr}]", () => pm.expect(pm.response.code).to.be.oneOf([{arr}]));"""
 
 
-def req(name, method, url, *, token=None, body=None, tests="", pre="", description=""):
-    headers = [{"key": "Content-Type", "value": "application/json"}] if body is not None else []
+def req(name, method, url, *, token=None, body=None, tests="", pre="", description="", headers=None, file=None):
+    extra = [{"key": k, "value": v} for k, v in (headers or {}).items()]
+    headers = ([{"key": "Content-Type", "value": "application/json"}] if body is not None else []) + extra
     item = {
         "name": name,
         "request": {
@@ -47,6 +48,9 @@ def req(name, method, url, *, token=None, body=None, tests="", pre="", descripti
         }
     else:
         item["request"]["auth"] = {"type": "noauth"}
+    if file is not None:
+        # binary body from a repo-relative path; newman resolves it against its working directory (repo root)
+        item["request"]["body"] = {"mode": "file", "file": {"src": file}}
     if body is not None:
         item["request"]["body"] = {
             "mode": "raw",
@@ -67,11 +71,92 @@ def folder(name, description, items):
 CORE = "{{baseUrlCore}}"
 PRODUCTS = "{{baseUrlProducts}}"
 INVENTORY = "{{baseUrlInventory}}"
+MEDIA = "{{baseUrlMedia}}"
 GATEWAY = "{{baseUrlGateway}}"
+WEB = "{{baseUrlWeb}}"
 JSON_OK = 'const body = pm.response.json();'
+
+# PLAN.md 8.1 — media service. Fixture sizes are read here, because each signed URL binds the exact Content-Length.
+FIXTURES = os.path.join(ROOT, "postman", "fixtures")
+PHOTO, SVG = "postman/fixtures/photo-gps.jpg", "postman/fixtures/script.svg"
+size_of = lambda path: os.path.getsize(os.path.join(ROOT, path))
+PHOTO_SIZE = os.path.getsize(os.path.join(ROOT, PHOTO))
+SVG_SIZE = os.path.getsize(os.path.join(ROOT, SVG))
+
+
+def ticket(name, token, purpose, content_type, size, prefix, expect=201):
+    return req(name, "POST", f"{MEDIA}/api/media/uploads", token=token,
+               body={"purpose": purpose, "contentType": content_type, "sizeBytes": size},
+               tests=f"""{status(expect)}
+{JSON_OK}
+pm.test("a pre-signed PUT on the page origin, bound to type and size", () => {{
+  pm.expect(body.method).to.eql("PUT");
+  pm.expect(body.headers["Content-Type"]).to.eql("{content_type}");
+  pm.expect(body.uploadUrl).to.include("/wovely-media/incoming/" + body.id).and.include("X-Amz-Signature=");
+  pm.expect(body.uploadUrl).to.match(/[?&]X-Amz-SignedHeaders=[^&]*content-length/);
+  pm.expect(new Date(body.confirmBy) > new Date(body.urlExpiresAt)).to.be.true;
+}});
+pm.collectionVariables.set("{prefix}Id", body.id);
+pm.collectionVariables.set("{prefix}UploadUrl", body.uploadUrl);""")
+
+
+def upload(name, prefix, content_type, src, expect=200):
+    return req(name, "PUT", "{{" + prefix + "UploadUrl}}", headers={"Content-Type": content_type}, file=src,
+               tests=status(expect))
+
+
+
+def confirm(name, prefix, token):
+    """Confirm an upload and keep its id for attaching (PLAN.md 7.2)."""
+    return req(name, "POST", f"{MEDIA}/api/media/{{{{{prefix}Id}}}}/confirm", token=token,
+               tests=f"""{status(200)}
+pm.test("READY", () => pm.expect(pm.response.json().status).to.eql("READY"));""")
+
+
+def photo_upload(label, token, purpose, prefix, src=PHOTO):
+    """Ticket, PUT and confirm: a ready photo whose id is in {{<prefix>Id}}."""
+    return [ticket(f"{label}: ticket", token, purpose, "image/jpeg", size_of(src), prefix),
+            upload(f"{label}: upload", prefix, "image/jpeg", src),
+            confirm(f"{label}: confirm", prefix, token)]
+
 NO_TOKEN_REJECTED = status(401)
 
 # --------------------------------------------------------------------------- Auth
+
+# Session cookies (PLAN.md 11.2): the refresh token only travels as an HttpOnly cookie, its CSRF companion as a
+# readable cookie echoed in X-XSRF-TOKEN. Requests send the cookie explicitly from collection variables, so the
+# scenario never depends on newman's cookie jar (which also holds whichever user signed in last).
+SET_COOKIES = """
+const setCookies = pm.response.headers.filter(h => h.key.toLowerCase() === "set-cookie").map(h => h.value);
+const setCookie = name => setCookies.find(v => v.startsWith(name + "="));
+const cookieValue = name => { const c = setCookie(name); return c === undefined ? undefined : c.split(";")[0].slice(name.length + 1); };
+"""
+
+
+def keep_session(refresh_var, csrf_var):
+    """Test snippet: store the session cookies of the response in collection variables."""
+    return f"""{SET_COOKIES}
+pm.test("rotated session cookies are set", () => {{
+  pm.expect(cookieValue("wovely_refresh")).to.be.a("string").and.not.empty;
+  pm.expect(cookieValue("XSRF-TOKEN")).to.be.a("string").and.not.empty;
+}});
+pm.collectionVariables.set("{refresh_var}", cookieValue("wovely_refresh"));
+pm.collectionVariables.set("{csrf_var}", cookieValue("XSRF-TOKEN"));"""
+
+
+def session_headers(refresh_var, csrf_var=None):
+    h = {"Cookie": "wovely_refresh={{" + refresh_var + "}}"}
+    if csrf_var:
+        h["X-XSRF-TOKEN"] = "{{" + csrf_var + "}}"
+    return h
+
+
+CLEARS_COOKIES = f"""{SET_COOKIES}
+pm.test("clears both session cookies", () => {{
+  pm.expect(setCookie("wovely_refresh")).to.match(/^wovely_refresh=;/).and.to.include("Max-Age=0");
+  pm.expect(setCookie("XSRF-TOKEN")).to.match(/^XSRF-TOKEN=;/).and.to.include("Max-Age=0");
+}});"""
+
 
 def signin(name, user, pwd, token_var, id_var):
     return req(
@@ -86,9 +171,18 @@ pm.test("returns a bearer token, id and roles", () => {{
   pm.expect(body.id).to.be.a("string").and.not.empty;
   pm.expect(body.roles).to.be.an("array").that.is.not.empty;
 }});
-pm.test("returns a refresh token and short TTL (PLAN 2.9)", () => {{
-  pm.expect(body.refreshToken).to.be.a("string").and.not.empty;
-  pm.expect(body.expiresInMs).to.be.at.most(3600000);
+pm.test("short-lived access token (PLAN 2.9)", () => pm.expect(body.expiresInMs).to.be.at.most(3600000));
+{SET_COOKIES}
+pm.test("refresh token only as an HttpOnly cookie, never in the body (PLAN 11.2)", () => {{
+  pm.expect(body).to.not.have.property("refreshToken");
+  const refresh = setCookie("wovely_refresh");
+  pm.expect(refresh, "wovely_refresh cookie").to.be.a("string");
+  ["HttpOnly", "Secure", "SameSite=Strict", "Path=/api/auth"].forEach(flag => pm.expect(refresh).to.include(flag));
+}});
+pm.test("readable CSRF cookie for the double submit (PLAN 11.2)", () => {{
+  const csrf = setCookie("XSRF-TOKEN");
+  pm.expect(csrf, "XSRF-TOKEN cookie").to.be.a("string").and.not.include("HttpOnly");
+  ["Secure", "SameSite=Strict", "Path=/;"].forEach(flag => pm.expect(csrf).to.include(flag));
 }});
 pm.collectionVariables.set("{token_var}", body.accessToken);
 pm.collectionVariables.set("{id_var}", body.id);
@@ -121,25 +215,57 @@ pm.collectionVariables.set("newUserId", body.id);"""),
     req("Second session for refresh tests", "POST", f"{CORE}/api/auth/signin",
         body={"username": "{{newUsername}}", "password": "secret123"},
         tests=f"""{status(200)}
-pm.collectionVariables.set("refreshA", pm.response.json().refreshToken);"""),
-    req("Refresh → new access + rotated refresh (PLAN 2.9)", "POST", f"{CORE}/api/auth/refresh",
-        body={"refreshToken": "{{refreshA}}"},
+{keep_session("refreshA", "csrfA")}"""),
+    req("Refresh with the cookie but no CSRF header → 403 (PLAN 11.2)", "POST", f"{CORE}/api/auth/refresh",
+        headers=session_headers("refreshA"),
+        tests=f"""{status(403)}
+pm.test("names the CSRF check", () => pm.expect(pm.response.json().message).to.match(/CSRF/));
+pm.test("leaves the cookies alone", () => pm.expect(pm.response.headers.has("Set-Cookie")).to.be.false);"""),
+    req("Refresh with a guessed CSRF token → 403", "POST", f"{CORE}/api/auth/refresh",
+        headers={**session_headers("refreshA"), "X-XSRF-TOKEN": "guessed"}, tests=status(403)),
+    req("Refresh token in the body is no longer accepted → 401", "POST", f"{CORE}/api/auth/refresh",
+        body={"refreshToken": "{{refreshA}}"}, tests=status(401)),
+    req("Refresh → new access token + rotated cookies (PLAN 2.9, 11.2)", "POST", f"{CORE}/api/auth/refresh",
+        headers=session_headers("refreshA", "csrfA"),
         tests=f"""{status(200)}
 {JSON_OK}
-pm.test("new tokens", () => {{
+pm.test("new access token, no refresh token in the body", () => {{
   pm.expect(body.accessToken).to.be.a("string").and.not.empty;
-  pm.expect(body.refreshToken).to.not.eql(pm.collectionVariables.get("refreshA"));
+  pm.expect(body).to.not.have.property("refreshToken");
   pm.expect(body.username).to.eql(pm.collectionVariables.get("newUsername"));
 }});
-pm.collectionVariables.set("refreshB", body.refreshToken);"""),
-    req("Reusing a rotated refresh token → 401 (theft detection)", "POST", f"{CORE}/api/auth/refresh",
-        body={"refreshToken": "{{refreshA}}"}, tests=status(401)),
+{keep_session("refreshB", "csrfB")}
+pm.test("both cookies rotated", () => {{
+  pm.expect(pm.collectionVariables.get("refreshB")).to.not.eql(pm.collectionVariables.get("refreshA"));
+  pm.expect(pm.collectionVariables.get("csrfB")).to.not.eql(pm.collectionVariables.get("csrfA"));
+}});"""),
+    req("Same spent cookie again at once (a second tab) → 200, not theft", "POST", f"{CORE}/api/auth/refresh",
+        headers=session_headers("refreshA", "csrfA"),
+        description="Tabs share cookies, so two refreshes can race. A reuse within REFRESH_REUSE_GRACE_MS (10 s) "
+                    "of the rotation gets its own session while the successor is still live.",
+        tests=f"""{status(200)}
+{keep_session("refreshA2", "csrfA2")}"""),
+    req("Forged sign-out without CSRF → 403", "POST", f"{CORE}/api/auth/signout",
+        headers=session_headers("refreshB"),
+        tests=f"""{status(403)}
+pm.test("leaves the cookies alone", () => pm.expect(pm.response.headers.has("Set-Cookie")).to.be.false);"""),
+    req("Sign out revokes the session and clears the cookies", "POST", f"{CORE}/api/auth/signout",
+        headers=session_headers("refreshB", "csrfB"),
+        tests=f"""{status(200)}
+{CLEARS_COOKIES}"""),
+    req("Signed-out cookie → 401 and cleared", "POST", f"{CORE}/api/auth/refresh",
+        headers=session_headers("refreshB", "csrfB"),
+        tests=f"""{status(401)}
+{CLEARS_COOKIES}"""),
+    req("Spent cookie once its successor is gone → 401 (theft detection)", "POST", f"{CORE}/api/auth/refresh",
+        headers=session_headers("refreshA", "csrfA"), tests=status(401)),
     req("…and it revoked the whole family → 401", "POST", f"{CORE}/api/auth/refresh",
-        body={"refreshToken": "{{refreshB}}"}, tests=status(401)),
-    req("Sign out is idempotent", "POST", f"{CORE}/api/auth/signout",
-        body={"refreshToken": "{{refreshB}}"}, tests=status(200)),
-    req("Refresh with garbage → 401", "POST", f"{CORE}/api/auth/refresh",
-        body={"refreshToken": "nope"}, tests=status(401)),
+        headers=session_headers("refreshA2", "csrfA2"), tests=status(401)),
+    req("Sign out without a cookie is idempotent", "POST", f"{CORE}/api/auth/signout",
+        tests=f"""{status(200)}
+{CLEARS_COOKIES}"""),
+    req("Refresh with a garbage cookie → 401", "POST", f"{CORE}/api/auth/refresh",
+        headers={"Cookie": "wovely_refresh=nope", "X-XSRF-TOKEN": "nope"}, tests=status(401)),
     req("Sign up with taken username → 400", "POST", f"{CORE}/api/auth/signup",
         body={"username": "seller", "email": "other@wovely.test", "password": "secret123"},
         tests=f"""{status(400)}
@@ -169,7 +295,8 @@ pm.test("seller role, no admin", () => {{
   const roles = pm.response.json().roles;
   pm.expect(roles).to.include("ROLE_SELLER");
   pm.expect(roles).to.not.include("ROLE_ADMIN");
-}});"""),
+}});
+pm.collectionVariables.set("makerToken", pm.response.json().accessToken);"""),
     req("Sign in with wrong password → 401", "POST", f"{CORE}/api/auth/signin",
         body={"username": "seller", "password": "wrong-password"},
         tests=status(401)),
@@ -220,6 +347,62 @@ pm.sendRequest({{ url: pm.variables.replaceIn("{{{{baseUrlInventory}}}}/api/inve
 
 # --------------------------------------------------------------------------- Products
 
+# PLAN.md 11.3 — what nginx (the SPA server) sends. The policy text itself is checked by e2e/csp.spec.ts.
+CSP_SHELL = """
+const csp = pm.response.headers.get("Content-Security-Policy") || "";
+const directive = name => (csp.split(";").map(d => d.trim().split(/\\s+/)).find(d => d[0] === name) || []).slice(1);
+const headerNonce = (directive("style-src").find(v => v.startsWith("'nonce-")) || "").slice(7, -1);
+pm.test("strict CSP: scripts only from self, styles by per-response nonce", () => {
+  pm.expect(directive("default-src")).to.eql(["'self'"]);
+  pm.expect(directive("script-src")).to.eql(["'self'"]);
+  pm.expect(directive("object-src")).to.eql(["'none'"]);
+  pm.expect(directive("frame-ancestors")).to.eql(["'none'"]);
+  pm.expect(csp).to.not.include("unsafe-eval");
+  pm.expect(headerNonce).to.match(/^[0-9a-f]{32}$/);
+});
+pm.test("the page carries the same nonce and no placeholder", () => {
+  const html = pm.response.text();
+  pm.expect(html).to.not.include("__CSP_NONCE__");
+  pm.expect(html).to.match(new RegExp('ngcspnonce="' + headerNonce + '"', "i"));
+  pm.expect(html, "no inline event handlers (critical-CSS onload)").to.not.match(/\\son[a-z]+=/i);
+});
+pm.test("hardening headers", () => {
+  pm.expect(pm.response.headers.get("X-Content-Type-Options")).to.eql("nosniff");
+  pm.expect(pm.response.headers.get("X-Frame-Options")).to.eql("DENY");
+  pm.expect(pm.response.headers.get("Referrer-Policy")).to.eql("strict-origin-when-cross-origin");
+  pm.expect(pm.response.headers.get("Cross-Origin-Opener-Policy")).to.eql("same-origin");
+  pm.expect(pm.response.headers.get("Permissions-Policy")).to.include("camera=()").and.include("geolocation=()");
+});
+pm.test("the shell is never cached (its nonce is single-use)", () =>
+  pm.expect(pm.response.headers.get("Cache-Control")).to.eql("no-store"));
+"""
+
+web = folder("Web security headers", "PLAN.md 11.3 — nginx serves the SPA with a strict Content-Security-Policy "
+             "(fresh nonce per response), Permissions-Policy, COOP and, behind TLS only, HSTS.", [
+    req("Shell page has a strict CSP with a fresh nonce", "GET", f"{WEB}/",
+        tests=f"""{status(200)}
+{CSP_SHELL}
+pm.test("no HSTS over plain HTTP", () => pm.expect(pm.response.headers.has("Strict-Transport-Security")).to.be.false);
+pm.collectionVariables.set("cspNonce", headerNonce);"""),
+    req("Deep link gets the same headers and a different nonce", "GET", f"{WEB}/seller/orders",
+        tests=f"""{status(200)}
+{CSP_SHELL}
+pm.test("nonce differs per response", () => pm.expect(headerNonce).to.not.eql(pm.collectionVariables.get("cspNonce")));"""),
+    req("HSTS when TLS is terminated in front of nginx", "GET", f"{WEB}/",
+        headers={"X-Forwarded-Proto": "https"},
+        tests=f"""{status(200)}
+pm.test("Strict-Transport-Security for a year", () =>
+  pm.expect(pm.response.headers.get("Strict-Transport-Security")).to.eql("max-age=31536000; includeSubDomains"));"""),
+    req("Static assets carry the headers too", "GET", f"{WEB}/favicon.svg",
+        tests=f"""{status(200)}
+pm.test("nosniff and CSP on assets", () => {{
+  pm.expect(pm.response.headers.get("X-Content-Type-Options")).to.eql("nosniff");
+  pm.expect(pm.response.headers.get("Content-Security-Policy")).to.include("script-src 'self'");
+}});"""),
+    req("/internal stays unreachable from the browser side", "GET", f"{WEB}/internal/inventory/stock/x",
+        tests=status(404)),
+])
+
 products = folder("Products", "Catalog, categories, seller product management and admin listing moderation.", [
     req("List categories", "GET", f"{PRODUCTS}/api/categories",
         tests=f"""{status(200)}
@@ -237,11 +420,23 @@ pm.test("is an array", () => pm.expect(pm.response.json()).to.be.an("array"));""
         body={"name": "Spam", "price": 1, "sellerId": "{{sellerId}}"}, tests=status(401)),
     req("Buyer cannot create product → 403 (PLAN 1.2)", "POST", f"{PRODUCTS}/api/products", token="buyerToken",
         body={"name": "Spam", "price": 1}, tests=status(403)),
+    *photo_upload("Seller's listing photo", "sellerToken", "LISTING", "listingPhoto"),
+    *photo_upload("Another maker's photo", "makerToken", "LISTING", "makerPhoto"),
+    req("Writing imageUrl is refused → 400 (PLAN 7.2)", "POST", f"{PRODUCTS}/api/products", token="sellerToken",
+        body={"name": "QA", "price": 1, "imageUrl": "https://images.unsplash.com/photo-1"},
+        tests=f"""{status(400)}
+pm.test("explains the new way", () => pm.expect(pm.response.json().message).to.include("imageUrl is read-only"));"""),
+    req("A photo without a description → 400", "POST", f"{PRODUCTS}/api/products", token="sellerToken",
+        body={"name": "QA", "price": 1, "images": [{"mediaId": "{{listingPhotoId}}", "alt": " "}]}, tests=status(400)),
+    req("Someone else's photo → 403, no listing (PLAN 7.2 IDOR)", "POST", f"{PRODUCTS}/api/products", token="sellerToken",
+        body={"name": "QA stolen photo", "price": 1, "images": [{"mediaId": "{{makerPhotoId}}", "alt": "Not mine"}]},
+        tests=f"""{status(403)}
+pm.test("media's reason", () => pm.expect(pm.response.json().message).to.include("belongs to someone else"));"""),
     req("Seller creates product", "POST", f"{PRODUCTS}/api/products", token="sellerToken",
         body={
             "name": "QA Woven Basket", "description": "Hand-woven willow basket (Postman test).",
             "price": 42.5, "sellerId": "{{sellerId}}",
-            "imageUrl": "https://images.unsplash.com/photo-1519710164239-da123dc03ef4",
+            "images": [{"mediaId": "{{listingPhotoId}}", "alt": "Willow basket on a linen cloth"}],
             "category": "{{rootCategoryName}}", "categoryPath": "{{rootCategoryName}}",
             "materials": ["willow"], "city": "Sibiu", "region": "Sibiu",
             "co2EmissionScore": "Low", "shippingMethod": "Carbon Neutral Courier",
@@ -257,8 +452,32 @@ pm.test("price stored as whole cents, shown as a decimal too (PLAN 7.5)", () => 
   pm.expect(body.priceCents).to.eql(4250);
   pm.expect(body.price).to.eql(42.5);
 }});
+pm.test("the photo is attached with its description; imageUrl is the cover (PLAN 7.2)", () => {{
+  pm.expect(body.images).to.have.lengthOf(1);
+  pm.expect(body.images[0].mediaId).to.eql(pm.collectionVariables.get("listingPhotoId"));
+  pm.expect(body.images[0].alt).to.eql("Willow basket on a linen cloth");
+  pm.expect(body.images[0].urls.card).to.match(/^[/]img[/]/);
+  pm.expect(body.imageUrl).to.eql(body.images[0].urls.card);
+}});
 pm.collectionVariables.set("productId", body.id);
 pm.collectionVariables.set("productPrice", body.price);"""),
+    req("A photo in use can't be deleted by its owner → 409", "DELETE", f"{MEDIA}/api/media/{{{{listingPhotoId}}}}",
+        token="sellerToken", tests=status(409)),
+    *photo_upload("Replacement photo", "sellerToken", "LISTING", "newPhoto"),
+    req("Seller replaces the photo; the new one is the cover", "PUT", f"{PRODUCTS}/api/products/seller/{{{{sellerId}}}}/product/{{{{productId}}}}",
+        token="sellerToken", body={"images": [{"mediaId": "{{newPhotoId}}", "alt": "The basket handle, close up"}]},
+        tests=f"""{status(200)}
+{JSON_OK}
+pm.test("only the new photo", () => {{
+  pm.expect(body.images.map(i => i.mediaId)).to.eql([pm.collectionVariables.get("newPhotoId")]);
+  pm.expect(body.imageUrl).to.eql(body.images[0].urls.card);
+}});"""),
+    req("The replaced photo was deleted", "GET", f"{MEDIA}/api/media/{{{{listingPhotoId}}}}", token="sellerToken",
+        tests=f"""{status(200)}
+pm.test("DELETED", () => pm.expect(pm.response.json().status).to.eql("DELETED"));"""),
+    req("The same photo listed twice → 400", "PUT", f"{PRODUCTS}/api/products/seller/{{{{sellerId}}}}/product/{{{{productId}}}}",
+        token="sellerToken", body={"images": [{"mediaId": "{{newPhotoId}}", "alt": "a"}, {"mediaId": "{{newPhotoId}}", "alt": "b"}]},
+        tests=status(400)),
     req("Price with three decimals → 400, never rounded (PLAN 7.5)", "POST", f"{PRODUCTS}/api/products", token="sellerToken",
         body={"name": "QA Rounding Basket", "price": 12.345, "category": "{{rootCategoryName}}", "stockQuantity": 1},
         tests=status(400)),
@@ -320,7 +539,6 @@ pm.test("stock is 10", () => pm.expect(pm.response.json().stockQuantity).to.eql(
     req("Seller updates product", "PUT", f"{PRODUCTS}/api/products/seller/{{{{sellerId}}}}/product/{{{{productId}}}}", token="sellerToken",
         body={
             "name": "QA Woven Basket", "description": "Updated description.", "price": 45.0,
-            "imageUrl": "https://images.unsplash.com/photo-1519710164239-da123dc03ef4",
             "category": "{{rootCategoryName}}", "categoryPath": "{{rootCategoryName}}",
             "city": "Sibiu", "region": "Sibiu", "co2EmissionScore": "Low",
             "shippingMethod": "Carbon Neutral Courier", "isHandmade": True, "lowStockThreshold": 2,
@@ -330,6 +548,7 @@ pm.test("stock is 10", () => pm.expect(pm.response.json().stockQuantity).to.eql(
 pm.test("price updated", () => pm.expect(body.price).to.eql(45));
 pm.test("stock unchanged", () => pm.expect(body.stockQuantity).to.eql(10));
 pm.test("new description sends the listing back for review", () => pm.expect(body.status).to.eql("PENDING"));
+pm.test("photos left out of the edit are kept (PLAN 7.2)", () => pm.expect(body.images).to.have.lengthOf(1));
 pm.test("fields not sent are kept (materials)", () => pm.expect(body.materials).to.eql(["willow"]));
 pm.collectionVariables.set("productPrice", body.price);"""),
     req("Resubmitted listing leaves the catalog", "GET", f"{PRODUCTS}/api/products",
@@ -356,7 +575,6 @@ pm.test("error body", () => pm.expect(pm.response.json()).to.include.keys("statu
     req("Seller offers local pickup; claimed level is ignored (PLAN 3.5)", "PUT", f"{PRODUCTS}/api/products/seller/{{{{sellerId}}}}/product/{{{{productId}}}}", token="sellerToken",
         body={
             "name": "QA Woven Basket", "description": "Updated description.", "price": 45.0,
-            "imageUrl": "https://images.unsplash.com/photo-1519710164239-da123dc03ef4",
             "category": "{{rootCategoryName}}", "categoryPath": "{{rootCategoryName}}",
             "city": "Sibiu", "region": "Sibiu", "co2EmissionScore": "High",
             "shippingMethod": "Express", "localPickup": True, "deliveryEmission": "STANDARD",
@@ -367,6 +585,7 @@ pm.test("error body", () => pm.expect(pm.response.json()).to.include.keys("statu
 pm.test("local pickup → ZERO", () => pm.expect(body.deliveryEmission).to.eql("ZERO"));
 pm.test("delivery-only edit stays live", () => pm.expect(body.status).to.eql("APPROVED"));
 pm.test("localPickup stored", () => pm.expect(body.localPickup).to.be.true);"""),
+
     req("Catalog: zero-emission only (PLAN 3.5)", "GET", f"{PRODUCTS}/api/products?deliveryEmission=ZERO",
         tests=f"""{status(200)}
 const list = pm.response.json();
@@ -847,7 +1066,7 @@ pm.test("strikes = 1", () => pm.expect(pm.response.json().strikes).to.eql(1));""
     req("New user signs in again (refresh token for the ban test)", "POST", f"{CORE}/api/auth/signin",
         body={"username": "{{newUsername}}", "password": "secret123"},
         tests=f"""{status(200)}
-pm.collectionVariables.set("refreshC", pm.response.json().refreshToken);"""),
+{keep_session("refreshC", "csrfC")}"""),
     req("Suspend new user for 7 days", "POST", f"{CORE}/api/admin/users/{{{{newUserId}}}}/penalty", token="adminToken",
         body={"action": "STATUS", "newStatus": "SUSPENDED", "suspendDays": 7},
         tests=f"""{status(200)}
@@ -859,7 +1078,7 @@ pm.test("SUSPENDED with an end date", () => {{
     req("Suspended user cannot sign in → 401", "POST", f"{CORE}/api/auth/signin",
         body={"username": "{{newUsername}}", "password": "secret123"}, tests=status(401)),
     req("Suspension revoked the refresh token → 401 (PLAN 2.9)", "POST", f"{CORE}/api/auth/refresh",
-        body={"refreshToken": "{{refreshC}}"}, tests=status(401)),
+        headers=session_headers("refreshC", "csrfC"), tests=status(401)),
     req("Reactivate new user", "POST", f"{CORE}/api/admin/users/{{{{newUserId}}}}/penalty", token="adminToken",
         body={"action": "STATUS", "newStatus": "ACTIVE"},
         tests=f"""{status(200)}
@@ -988,15 +1207,24 @@ reviews = folder("Reviews", "Product reviews (products service) and seller revie
     req("Review without a rating → 400", "POST", f"{PRODUCTS}/api/reviews", token="buyerToken",
         body={"productId": "{{productId}}", "comment": "No stars"}, tests=status(400)),
     req("Review with more than 6 photos → 400", "POST", f"{PRODUCTS}/api/reviews", token="buyerToken",
-        body={"productId": "{{productId}}", "rating": 4, "photoUrls": ["https://x.test/p.jpg"] * 7}, tests=status(400)),
+        body={"productId": "{{productId}}", "rating": 4, "photos": [{"mediaId": "m", "alt": "a"}] * 7}, tests=status(400)),
+    req("Review with photo URLs → 400 (PLAN 7.2)", "POST", f"{PRODUCTS}/api/reviews", token="buyerToken",
+        body={"productId": "{{productId}}", "rating": 4, "photoUrls": ["https://x.test/p.jpg"]}, tests=status(400)),
+    *photo_upload("Buyer's review photo", "buyerToken", "REVIEW", "reviewPhoto"),
     req("Buyer confirms receipt of order B (makes the purchase verifiable)", "POST", f"{CORE}/api/orders/{{{{orderBId}}}}/confirm-receipt", token="buyerToken",
         tests=f"""{status(200)}
 pm.test("DELIVERED", () => pm.expect(pm.response.json().status).to.eql("DELIVERED"));"""),
     req("Buyer reviews product", "POST", f"{PRODUCTS}/api/reviews", token="buyerToken",
         body={"productId": "{{productId}}", "userId": "{{sellerId}}", "username": "Impostor",
-              "rating": 5, "comment": "Beautiful craftsmanship.", "photoUrls": []},
+              "rating": 5, "comment": "Beautiful craftsmanship.",
+              "photos": [{"mediaId": "{{reviewPhotoId}}", "alt": "The basket in our hallway"}]},
         tests=f"""{status(201)}
 pm.test("rating stored", () => pm.expect(pm.response.json().rating).to.eql(5));
+pm.test("the photo is attached with its renditions (PLAN 7.2)", () => {{
+  const photo = pm.response.json().photos[0];
+  pm.expect(photo.mediaId).to.eql(pm.collectionVariables.get("reviewPhotoId"));
+  pm.expect(photo.urls.thumb).to.match(/^[/]img[/]/);
+}});
 pm.test("author comes from the token (PLAN 1.7)", () => {{
   pm.expect(pm.response.json().userId).to.eql(pm.collectionVariables.get("buyerId"));
   pm.expect(pm.response.json().username).to.eql("testuser");
@@ -1235,7 +1463,7 @@ pm.test("not listed", () => pm.expect(pm.response.json().map(p => p.id)).to.not.
 # --------------------------------------------------------------------------- collections
 
 VARIABLES = [
-    "refreshA", "refreshB", "refreshC",
+    "cspNonce", "makerToken", "listingPhotoId", "listingPhotoUploadUrl", "makerPhotoId", "makerPhotoUploadUrl", "newPhotoId", "newPhotoUploadUrl", "reviewPhotoId", "reviewPhotoUploadUrl", "workshopPhotoId", "workshopPhotoUploadUrl", "photoId", "photoUploadUrl", "photoThumb", "svgId", "svgUploadUrl", "refreshA", "refreshB", "refreshC", "refreshA2", "csrfA", "csrfB", "csrfC", "csrfA2",
     "orderTamperedId",
     "adminToken", "adminId", "sellerToken", "sellerId", "buyerToken", "buyerId",
     "newUsername", "newEmail", "newUserToken", "newUserId", "garbageToken",
@@ -1253,14 +1481,111 @@ def collection(name, description, items, pid):
         },
         "item": items,
         "variable": [{"key": k, "value": ""} for k in VARIABLES],
+        # Requests carry session cookies explicitly (see SET_COOKIES); drop whatever the runner's jar kept from
+        # earlier responses so a jar cookie can never stand in for, or shadow, the one a request names.
+        "event": [{"listen": "prerequest", "script": {"type": "text/javascript", "exec": js("""
+const jar = pm.cookies.jar();
+const url = pm.variables.replaceIn(pm.request.url.toString());
+["wovely_refresh", "XSRF-TOKEN"].forEach(name => jar.unset(url, name, err => err && console.warn("cookie jar", err)));
+""")}}],
     }
+
+media = folder("Media", "PLAN.md 8.1 — pre-signed uploads straight to Garage through nginx, validation and EXIF "
+               "stripping on confirm, signed imgproxy renditions, ownership checks.", [
+    req("Upload ticket without a token → 401", "POST", f"{MEDIA}/api/media/uploads",
+        body={"purpose": "REVIEW", "contentType": "image/jpeg", "sizeBytes": 10}, tests=status(401)),
+    req("A buyer cannot upload listing photos → 403", "POST", f"{MEDIA}/api/media/uploads", token="buyerToken",
+        body={"purpose": "LISTING", "contentType": "image/jpeg", "sizeBytes": 10}, tests=status(403)),
+    req("SVG is refused up front → 400", "POST", f"{MEDIA}/api/media/uploads", token="buyerToken",
+        body={"purpose": "REVIEW", "contentType": "image/svg+xml", "sizeBytes": 10},
+        tests=f"""{status(400)}
+pm.test("names the accepted types", () => pm.expect(pm.response.json().message).to.include("JPEG, PNG and WebP"));"""),
+    req("Over 8 MB is refused up front → 400", "POST", f"{MEDIA}/api/media/uploads", token="buyerToken",
+        body={"purpose": "REVIEW", "contentType": "image/jpeg", "sizeBytes": 8 * 1024 * 1024 + 1}, tests=status(400)),
+    req("Unknown purpose → 400", "POST", f"{MEDIA}/api/media/uploads", token="buyerToken",
+        body={"purpose": "SELFIE", "contentType": "image/jpeg", "sizeBytes": 10}, tests=status(400)),
+    ticket("Ticket for a phone photo (EXIF GPS, rotated)", "buyerToken", "REVIEW", "image/jpeg", PHOTO_SIZE, "photo"),
+    req("Confirm before uploading → 409", "POST", f"{MEDIA}/api/media/{{{{photoId}}}}/confirm", token="buyerToken",
+        tests=status(409)),
+    upload("Upload with another Content-Type → 403 from the store (signed)", "photo", "image/png", PHOTO, expect=403),
+    upload("Browser PUTs the photo straight to the store (via nginx)", "photo", "image/jpeg", PHOTO),
+    req("Someone else cannot confirm it → 403 (IDOR)", "POST", f"{MEDIA}/api/media/{{{{photoId}}}}/confirm",
+        token="newUserToken", tests=status(403)),
+    req("Owner confirms → READY, upright, renditions", "POST", f"{MEDIA}/api/media/{{{{photoId}}}}/confirm",
+        token="buyerToken",
+        tests=f"""{status(200)}
+{JSON_OK}
+pm.test("validated and re-encoded", () => {{
+  pm.expect(body.status).to.eql("READY");
+  pm.expect(body.contentType).to.eql("image/jpeg");
+}});
+pm.test("EXIF orientation applied: 640×480 stored as 480×640", () => {{
+  pm.expect(body.width).to.eql(480);
+  pm.expect(body.height).to.eql(640);
+}});
+pm.test("signed same-origin renditions", () => {{
+  pm.expect(Object.keys(body.urls)).to.have.members(["thumb", "card", "full"]);
+  Object.values(body.urls).forEach(u => pm.expect(u).to.match(/^[/]img[/][A-Za-z0-9_-]{{43}}[/]/));
+}});
+pm.collectionVariables.set("photoThumb", body.urls.thumb);"""),
+    req("Confirming again is harmless → 200", "POST", f"{MEDIA}/api/media/{{{{photoId}}}}/confirm", token="buyerToken",
+        tests=f"""{status(200)}
+pm.test("still READY", () => pm.expect(pm.response.json().status).to.eql("READY"));"""),
+    req("Thumbnail through nginx → imgproxy, as WebP", "GET", "{{baseUrlWeb}}{{photoThumb}}",
+        headers={"Accept": "image/webp,image/*"},
+        tests=f"""{status(200)}
+pm.test("WebP negotiated from Accept", () => pm.expect(pm.response.headers.get("Content-Type")).to.eql("image/webp"));
+pm.test("no trace of the GPS position", () => pm.expect(pm.response.text()).to.not.include("GPS-SECRET"));"""),
+    req("Thumbnail with a tampered size → 403", "GET", "{{baseUrlWeb}}{{photoThumb}}",
+        pre='pm.request.url = pm.variables.replaceIn(pm.request.url.toString()).replace("rs:fill:320:320", "rs:fill:3200:3200");',
+        tests=status(403)),
+    req("The store cannot be read through nginx → 403", "GET", "{{baseUrlWeb}}/wovely-media/incoming/{{photoId}}",
+        tests=status(403)),
+    req("A ready review photo is public", "GET", f"{MEDIA}/api/media/{{{{photoId}}}}",
+        tests=f"""{status(200)}
+pm.test("READY with renditions", () => pm.expect(pm.response.json().urls.card).to.be.a("string"));"""),
+    req("Media API is routed by the gateway", "GET", f"{GATEWAY}/api/media/{{{{photoId}}}}",
+        tests=f"""{status(200)}
+{ONE_CORRELATION_ID}"""),
+    req("/internal/media is blocked at the gateway", "POST", f"{GATEWAY}/internal/media/attach",
+        body={"ownerId": "x", "purpose": "LISTING", "ids": ["{{photoId}}"], "attachedTo": "listing:x"}, tests=status(403, 404)),
+    ticket("Ticket for an SVG disguised as PNG", "buyerToken", "REVIEW", "image/png", SVG_SIZE, "svg"),
+    upload("The store accepts the bytes (it can't tell)", "svg", "image/png", SVG),
+    req("Confirm sniffs the content → 422, upload deleted", "POST", f"{MEDIA}/api/media/{{{{svgId}}}}/confirm",
+        token="buyerToken",
+        tests=f"""{status(422)}
+pm.test("explains why", () => pm.expect(pm.response.json().message).to.eql("Only JPEG, PNG and WebP images are accepted"));"""),
+    req("The rejected upload stays rejected → 409", "POST", f"{MEDIA}/api/media/{{{{svgId}}}}/confirm",
+        token="buyerToken", tests=status(409)),
+    req("Someone else cannot delete the photo → 403", "DELETE", f"{MEDIA}/api/media/{{{{photoId}}}}",
+        token="newUserToken", tests=status(403)),
+    req("Owner deletes the photo → 204", "DELETE", f"{MEDIA}/api/media/{{{{photoId}}}}", token="buyerToken",
+        tests=status(204)),
+    req("Deleted media is gone for everyone else → 404", "GET", f"{MEDIA}/api/media/{{{{photoId}}}}",
+        tests=status(404)),
+    req("…and its renditions are gone too", "GET", "{{baseUrlWeb}}{{photoThumb}}", tests=status(404)),
+    *photo_upload("Workshop photo", "sellerToken", "AVATAR", "workshopPhoto"),
+    req("The old workshopImageUrl field is refused → 400 (PLAN 7.2)", "PUT", f"{CORE}/api/user/profile/{{{{sellerId}}}}",
+        token="sellerToken", body={"workshopImageUrl": "https://images.unsplash.com/photo-1"}, tests=status(400)),
+    req("Someone else can't use the maker's workshop photo → 403", "PUT", f"{CORE}/api/user/profile/{{{{newUserId}}}}",
+        token="newUserToken", body={"workshopImage": {"mediaId": "{{workshopPhotoId}}", "alt": "Not mine"}}, tests=status(403)),
+    req("Maker sets the workshop photo", "PUT", f"{CORE}/api/user/profile/{{{{sellerId}}}}", token="sellerToken",
+        body={"workshopImage": {"mediaId": "{{workshopPhotoId}}", "alt": "Looms by the workshop window"}}, tests=status(200)),
+    req("The public maker profile shows it", "GET", f"{CORE}/api/public/users/seller/{{{{sellerId}}}}",
+        tests=f"""{status(200)}
+{JSON_OK}
+pm.test("workshop photo with description and renditions", () => {{
+  pm.expect(body.workshopImage.alt).to.eql("Looms by the workshop window");
+  pm.expect(body.workshopImageUrl).to.eql(body.workshopImage.urls.card);
+}});"""),
+])
 
 main = collection(
     "Wovely API",
     "End-to-end API scenario for the Wovely microservices (core :8081, products :8082, inventory :8083).\n"
     "Run the whole collection in order with an environment from postman/. Generated by "
     "scripts/postman/build_collection.py — edit that script, not this file.",
-    [auth, gateway, products, inventory, orders_buyer, orders_seller, admin, chat, reviews, returns, reports, cleanup],
+    [auth, gateway, web, media, products, inventory, orders_buyer, orders_seller, admin, chat, reviews, returns, reports, cleanup],
     "6f1e0a52-3c1b-4d47-9a8e-0b7a1c2d3e01",
 )
 
@@ -1269,15 +1594,15 @@ main = collection(
 
 SEED_PRODUCTS = [
     {"name": "Handcrafted Ceramic Mug", "description": "Solar-powered kiln fired mug.", "price": 24.5,
-     "imageUrl": "https://images.unsplash.com/photo-1614806687036-71d37803e7d6", "category": "Home & Living",
+     "photo": ("postman/fixtures/seed-mug.jpg", "Indigo mug with a madder glaze"), "category": "Home & Living",
      "categoryPath": "Home & Living > Ceramics", "city": "Cluj-Napoca", "region": "Transylvania",
      "co2EmissionScore": "Low", "shippingMethod": "Carbon Neutral Courier", "stockQuantity": 15},
     {"name": "Woven Easter Basket", "description": "Purple hand-woven basket.", "price": 105.0,
-     "imageUrl": "https://free-images.com/lg/2532/easter_basket_purple_basket.jpg", "category": "Art & Collectibles",
+     "photo": ("postman/fixtures/seed-basket.jpg", "Woven basket in weld yellow"), "category": "Art & Collectibles",
      "categoryPath": "Art & Collectibles", "city": "Sibiu", "region": "Sibiu",
      "co2EmissionScore": "Low", "shippingMethod": "Standard", "stockQuantity": 9},
     {"name": "Hand-thrown Vase", "description": "Stoneware vase with natural glaze.", "price": 68.0,
-     "imageUrl": "https://images.unsplash.com/photo-1578500494198-246f612d3b3d", "category": "Home & Living",
+     "photo": ("postman/fixtures/seed-vase.jpg", "Moss-green stoneware vase"), "category": "Home & Living",
      "categoryPath": "Home & Living > Ceramics", "city": "Brașov", "region": "Brașov",
      "co2EmissionScore": "Medium", "shippingMethod": "Standard", "stockQuantity": 4},
 ]
@@ -1291,17 +1616,22 @@ seed_items = [signin("seller", "seller", "seller123", "sellerToken", "sellerId")
               signin("admin", "admin", "admin123", "adminToken", "adminId"),
               signin("buyer", "testuser", "user123", "buyerToken", "buyerId")]
 for i, p in enumerate(SEED_PRODUCTS, 1):
-    body = dict(p, sellerId="{{sellerId}}", isHandmade=True, lowStockThreshold=5)
+    src, alt = p["photo"]
+    seed_items.extend(photo_upload(f"Photo {i}", "sellerToken", "LISTING", f"seedPhoto{i}", src=src))
+    body = {k: v for k, v in p.items() if k != "photo"}
+    body.update(sellerId="{{sellerId}}", isHandmade=True, lowStockThreshold=5,
+                images=[{"mediaId": "{{seedPhoto" + str(i) + "Id}}", "alt": alt}])
     seed_items.append(req(f"Create product {i}: {p['name']}", "POST", f"{PRODUCTS}/api/products", token="sellerToken",
         body=body, tests=f"""{status(201)}
 pm.collectionVariables.set("seedProduct{i}", pm.response.json().id);"""))
     seed_items.append(req(f"Approve product {i}", "PUT", f"{PRODUCTS}/api/products/admin/{{{{seedProduct{i}}}}}/status",
         token="adminToken", body={"status": "APPROVED"}, tests=status(200)))
 for j, (user, rating, comment) in enumerate(SEED_REVIEWS):
-    pid = "{{seedProduct" + str(1 + j % 2) + "}}"
+    # one buyer reviews each product once (one review per user and product, PLAN 1.7)
+    pid = "{{seedProduct" + str(1 + j % len(SEED_PRODUCTS)) + "}}"
     seed_items.append(req(f"Review by {user}", "POST", f"{PRODUCTS}/api/reviews", token="buyerToken",
         body={"productId": pid, "userId": "{{buyerId}}", "username": user, "rating": rating,
-              "comment": comment, "photoUrls": []}, tests=status(201)))
+              "comment": comment}, tests=status(201)))
 
 seed = collection(
     "Wovely Seed Data",
@@ -1313,8 +1643,10 @@ seed = collection(
 seed["variable"] += [{"key": f"seedProduct{i}", "value": ""} for i in range(1, len(SEED_PRODUCTS) + 1)]
 
 ENVS = {
-    "local": ("http://localhost:8081", "http://localhost:8082", "http://localhost:8083", "http://localhost:8090"),
-    "docker": ("http://wovely-backend:8081", "http://products:8082", "http://inventory:8083", "http://gateway:8090"),
+    "local": ("http://localhost:8081", "http://localhost:8082", "http://localhost:8083", "http://localhost:8090",
+              "http://localhost:4200", "http://localhost:8084"),
+    "docker": ("http://wovely-backend:8081", "http://products:8082", "http://inventory:8083", "http://gateway:8090",
+               "http://frontend:80", "http://media:8084"),
 }
 
 def env(name, urls):
@@ -1326,6 +1658,8 @@ def env(name, urls):
             {"key": "baseUrlProducts", "value": urls[1], "type": "default", "enabled": True},
             {"key": "baseUrlInventory", "value": urls[2], "type": "default", "enabled": True},
             {"key": "baseUrlGateway", "value": urls[3], "type": "default", "enabled": True},
+            {"key": "baseUrlWeb", "value": urls[4], "type": "default", "enabled": True},
+            {"key": "baseUrlMedia", "value": urls[5], "type": "default", "enabled": True},
         ],
         "_postman_variable_scope": "environment",
     }

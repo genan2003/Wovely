@@ -56,7 +56,6 @@ export function anAuthUser(overrides: Partial<AuthUser> = {}): AuthUser {
     username: 'testuser',
     email: 'test@wovely.test',
     roles: ['ROLE_USER'],
-    accessToken: 'token',
     ...overrides,
   };
 }
@@ -73,6 +72,19 @@ export function aProduct(overrides: Partial<Product> = {}): Product {
     co2EmissionScore: 'Low',
     shippingMethod: 'Standard',
     status: 'APPROVED',
+    ...overrides,
+  };
+}
+
+/** A ready photo as the media service returns it (PLAN.md 7.2). */
+export function aStoredImage(overrides: Partial<import('../app/models/media.model').StoredImage> = {}): import('../app/models/media.model').StoredImage {
+  const id = overrides.mediaId ?? 'm-1';
+  return {
+    mediaId: id,
+    alt: 'Willow basket on a linen cloth',
+    width: 800,
+    height: 600,
+    urls: { thumb: `/img/t/${id}`, card: `/img/c/${id}`, full: `/img/f/${id}` },
     ...overrides,
   };
 }

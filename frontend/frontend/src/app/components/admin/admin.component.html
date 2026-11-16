@@ -74,8 +74,8 @@
                   </div>
                 </div>
                 <div class="form-group">
-                   <label>Image URL</label>
-                   <input type="text" [(ngModel)]="editForm().imageUrl" name="imageUrl" class="form-control"/>
+                   <app-photo-uploader purpose="LISTING" [max]="8" label="Photos" [showErrors]="editPhotosTried()"
+                                       [(images)]="editPhotos" (busyChange)="editPhotosBusy.set($event)" />
                 </div>
              </form>
           </div>

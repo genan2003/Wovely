@@ -94,6 +94,7 @@ public class SellerListingQueries {
         visual.put("productName", product.getName());
         visual.put("description", product.getDescription());
         visual.put("imageUrl", product.getImageUrl());
+        visual.put("images", product.getImages());
         visual.put("category", product.getCategory());
         visual.put("price", product.getPrice());
         visual.put("priceCents", product.getPriceCents());

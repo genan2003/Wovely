@@ -1,4 +1,5 @@
 import { Page, Route } from '@playwright/test';
+import { fulfillAuth } from './session';
 
 /** Product shape as returned by GET /api/products (only fields the UI reads). */
 export const sampleProducts = [
@@ -35,6 +36,8 @@ export const deliveryOptions = [
 
 export async function mockBackend(page: Page, overrides: Record<string, unknown> = {}): Promise<void> {
   await page.route(/\/api\//, (route: Route) => {
+    const auth = fulfillAuth(page, route);
+    if (auth) return auth;
     const url = new URL(route.request().url());
     const all: Record<string, unknown> = { '/api/public/delivery-options$': deliveryOptions, ...overrides };
     for (const [pattern, body] of Object.entries(all)) {

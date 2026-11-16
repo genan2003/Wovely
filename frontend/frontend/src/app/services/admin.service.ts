@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { Product } from '../models/product.model';
+import { ListingEdit, Product } from '../models/product.model';
 import { Order, OrderInterventionRequest } from '../models/order.model';
 import { AccountStatusFilter, AuditLog, PenaltyRequest, UserCrm } from '../models/user-crm.model';
 import { CreateReportRequest, Report } from '../models/report.model';
@@ -54,7 +54,7 @@ export class AdminService {
     return this.http.put<Product>(API_URL + `/${id}/status`, { status });
   }
 
-  updateAdContent(id: string, product: Product): Observable<Product> {
+  updateAdContent(id: string, product: ListingEdit): Observable<Product> {
     return this.http.put<Product>(API_URL + `/${id}`, product);
   }
 

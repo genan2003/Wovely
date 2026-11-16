@@ -2,7 +2,7 @@
 !include ../_theme.puml
 title MongoDB collections in wp2-project
 
-' Derived from: @Document annotations in backend/{wovely,products,inventory} and wovely clients/InventoryClient.
+' Derived from: @Document annotations in backend/{wovely,products,inventory,media} and wovely clients/InventoryClient.
 ' MongoDB enforces none of these links: apart from users.roles (@DBRef) they are plain ids kept by the services.
 hide circle
 left to right direction
@@ -15,6 +15,7 @@ package "core service" {
     * email
     roles : @DBRef
     addresses : embedded
+    workshopImage : embedded {mediaId, alt, urls}
     accountStatus, strikes
   }
   entity roles {
@@ -27,6 +28,11 @@ package "core service" {
     --
     * tokenHash <<unique>>
     * userId <<indexed>>
+    csrfHash
+    expiresAt
+    revoked
+    rotatedAt
+    replacedBy
   }
   entity orders {
     * _id
@@ -105,6 +111,8 @@ package "products service" {
     * status
     category
     * priceCents
+    images : embedded [{mediaId, alt, width, height, urls}]
+    legacyImageUrl, imageMigrationError
     stockQuantity, stockVersion
     index (status, category)
     index (sellerId, status)
@@ -120,6 +128,26 @@ package "products service" {
     --
     * productId
     * userId
+    photos : embedded [{mediaId, alt, urls}]
+  }
+}
+
+package "media service" {
+  entity media {
+    * _id
+    --
+    * ownerId <<indexed>>
+    * purpose : LISTING | REVIEW | AVATAR | CHAT
+    * status : PENDING | READY | REJECTED | EXPIRED | DELETED
+    declaredContentType, declaredSizeBytes
+    objectKey : media/<id>.<ext> (Garage)
+    contentType, sizeBytes, width, height
+    sha256
+    rejectionReason
+    attachedTo : listing:<id> | review:<id> | user:<id>:workshop
+    importedFrom
+    createdAt, uploadExpiresAt, readyAt
+    outboxPending
   }
 }
 
@@ -153,6 +181,9 @@ users ||--o{ seller_reviews
 users ||--o{ products
 products ||--o{ reviews
 products ||--|| inventory_items
+users ||--o{ media : ownerId
+products ||--o{ media : images[].mediaId
+reviews ||--o{ media : photos[].mediaId
 categories |o--o{ categories
 inventories ||--o{ inventory_items
 inventory_items ||--o{ stock_release_retries

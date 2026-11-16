@@ -11,6 +11,11 @@ x-rabbit-env: &rabbit-env
   RABBITMQ_USER: ${RABBITMQ_USER:-wovely}
   RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env (see .env.example)}
 
+# Object storage credentials shared by Garage (its default key), the media service and imgproxy (ADR 0006)
+x-media-s3-env: &media-s3-env
+  MEDIA_S3_ACCESS_KEY: ${MEDIA_S3_ACCESS_KEY:?Set MEDIA_S3_ACCESS_KEY in .env (see .env.example)}
+  MEDIA_S3_SECRET_KEY: ${MEDIA_S3_SECRET_KEY:?Set MEDIA_S3_SECRET_KEY in .env (see .env.example)}
+
 x-healthcheck: &actuator-health
   interval: 10s
   timeout: 3s
@@ -86,6 +91,7 @@ services:
       <<: [*backend-env, *rabbit-env]
       INVENTORY_INTERNAL_URL: http://inventory:8083/internal/inventory
       CORE_INTERNAL_URL: http://wovely-backend:8081/internal
+      MEDIA_INTERNAL_URL: http://media:8084/internal/media
     healthcheck:
       <<: *actuator-health
       test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health | grep -q UP"]
@@ -93,6 +99,80 @@ services:
       wp2-project: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
       inventory: { condition: service_healthy }
+      media: { condition: service_healthy }
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- media (PLAN.md 8.1, ADR 0006)
+  garage:
+    image: dxflrs/garage:v2.5.0
+    container_name: wovely-garage
+    # --single-node lays out the cluster; --default-bucket creates the bucket and its key from the env below
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?Set GARAGE_RPC_SECRET in .env (see .env.example)}
+      GARAGE_DEFAULT_ACCESS_KEY: ${MEDIA_S3_ACCESS_KEY:?Set MEDIA_S3_ACCESS_KEY in .env (see .env.example)}
+      GARAGE_DEFAULT_SECRET_KEY: ${MEDIA_S3_SECRET_KEY:?Set MEDIA_S3_SECRET_KEY in .env (see .env.example)}
+      GARAGE_DEFAULT_BUCKET: wovely-media
+    volumes:
+      - ./infra/garage/garage.toml:/etc/garage.toml:ro
+      - garage_meta:/var/lib/garage/meta
+      - garage_data:/var/lib/garage/data
+    healthcheck:
+      test: ["CMD", "/garage", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  imgproxy:
+    image: darthsim/imgproxy:v4.0.24
+    container_name: wovely-imgproxy
+    environment:
+      IMGPROXY_KEY: ${IMGPROXY_KEY:?Set IMGPROXY_KEY in .env (see .env.example)}
+      IMGPROXY_SALT: ${IMGPROXY_SALT:?Set IMGPROXY_SALT in .env (see .env.example)}
+      IMGPROXY_PATH_PREFIX: /img
+      IMGPROXY_USE_S3: "true"
+      IMGPROXY_S3_ENDPOINT: http://garage:3900
+      IMGPROXY_S3_REGION: garage
+      # only validated images; never the raw uploads under incoming/
+      IMGPROXY_ALLOWED_SOURCES: s3://wovely-media/media/
+      AWS_ACCESS_KEY_ID: ${MEDIA_S3_ACCESS_KEY:?Set MEDIA_S3_ACCESS_KEY in .env (see .env.example)}
+      AWS_SECRET_ACCESS_KEY: ${MEDIA_S3_SECRET_KEY:?Set MEDIA_S3_SECRET_KEY in .env (see .env.example)}
+      IMGPROXY_AUTO_WEBP: "true"
+      IMGPROXY_AUTO_AVIF: "true"
+      IMGPROXY_MAX_SRC_FILE_SIZE: "8388608"
+      IMGPROXY_MAX_SRC_RESOLUTION: "50"
+      IMGPROXY_TTL: "31536000"
+    healthcheck:
+      test: ["CMD", "imgproxy", "health"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    depends_on:
+      garage: { condition: service_healthy }
+    restart: unless-stopped
+
+  media:
+    build: { context: ./backend, args: { SERVICE: media } }
+    container_name: wovely-media
+    ports:
+      - "127.0.0.1:8084:8084"
+    environment:
+      <<: [*backend-env, *rabbit-env, *media-s3-env]
+      MEDIA_S3_ENDPOINT: http://garage:3900
+      # the origin browsers upload to; nginx forwards /wovely-media/ to Garage with this Host
+      MEDIA_PUBLIC_URL: ${MEDIA_PUBLIC_URL:-http://localhost:4200}
+      IMGPROXY_KEY: ${IMGPROXY_KEY:?Set IMGPROXY_KEY in .env (see .env.example)}
+      IMGPROXY_SALT: ${IMGPROXY_SALT:?Set IMGPROXY_SALT in .env (see .env.example)}
+    healthcheck:
+      <<: *actuator-health
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8084/actuator/health | grep -q UP"]
+    depends_on:
+      wp2-project: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      garage: { condition: service_healthy }
     restart: unless-stopped
 
   wovely-backend:
@@ -105,6 +185,9 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       PRODUCTS_API_URL: http://products:8082/api/products
       INVENTORY_INTERNAL_URL: http://inventory:8083/internal/inventory
+      MEDIA_INTERNAL_URL: http://media:8084/internal/media
+      # Refresh-token cookie (PLAN.md 11.2); false only for plain-HTTP hosts other than localhost
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-true}
     healthcheck:
       <<: *actuator-health
       test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health | grep -q UP"]
@@ -112,6 +195,7 @@ services:
       wp2-project: { condition: service_healthy }
       products: { condition: service_healthy }
       inventory: { condition: service_healthy }
+      media: { condition: service_healthy }
     restart: unless-stopped
 
   gateway:
@@ -127,12 +211,14 @@ services:
       CORE_WS_URL: ws://wovely-backend:8081
       PRODUCTS_URL: http://products:8082
       INVENTORY_URL: http://inventory:8083
+      MEDIA_URL: http://media:8084
     healthcheck:
       <<: *actuator-health
       test: ["CMD-SHELL", "wget -qO- http://localhost:8090/actuator/health | grep -q UP"]
     depends_on:
       redis: { condition: service_healthy }
       wovely-backend: { condition: service_healthy }
+      media: { condition: service_healthy }
     restart: unless-stopped
 
   frontend:
@@ -143,8 +229,13 @@ services:
       - "4200:80"
     depends_on:
       gateway: { condition: service_healthy }
+      # nginx resolves its upstreams at start-up
+      garage: { condition: service_healthy }
+      imgproxy: { condition: service_healthy }
     restart: unless-stopped
 
 volumes:
   mongodb_data:
   rabbitmq_data:
+  garage_meta:
+  garage_data:

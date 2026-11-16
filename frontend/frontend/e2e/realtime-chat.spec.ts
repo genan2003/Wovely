@@ -1,4 +1,5 @@
 import { expect, test, WebSocketRoute } from '@playwright/test';
+import { restoreSession } from './session';
 import { mockBackend } from './fixtures';
 
 /** STOMP frames are `COMMAND\nheader:value\n\nbody\0`. */
@@ -11,10 +12,7 @@ function parseFrame(raw: string) {
 
 /** PLAN.md 3.4 — a pushed message updates the navbar badge without polling; the JWT rides in CONNECT. */
 test('pushed chat message shows up in the unread badge', async ({ page }) => {
-  await page.addInitScript(() => {
-    sessionStorage.setItem('auth-user', JSON.stringify({ id: 'buyer-1', username: 'testuser', roles: ['ROLE_USER'] }));
-    sessionStorage.setItem('auth-token', 'e2e-token');
-  });
+  await restoreSession(page, { id: 'buyer-1', username: 'testuser', roles: ['ROLE_USER'] });
   await mockBackend(page, { '^/api/chat/unread/buyer-1$': [] });
 
   let connectAuth: string | undefined;

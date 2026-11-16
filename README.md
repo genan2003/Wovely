@@ -70,7 +70,10 @@ The browser only talks to nginx, which serves the Angular app and forwards `/api
 | Core service | Spring Boot 4 | 8081 | Accounts, orders, wallet, chat, returns, reports, audit |
 | Products service | Spring Boot 4 | 8082 | Catalog, categories, reviews, moderation |
 | Inventory service | Spring Boot 4 | 8083 | The single owner of stock |
-| RabbitMQ | RabbitMQ 4 | 15672 (UI) | Stock change events from inventory to products |
+| Media service | Spring Boot 4 | 8084 | Photo uploads: pre-signed, validated, location data removed ([ADR 0006](docs/adr/0006-media-storage-garage-imgproxy.md)) |
+| Garage | Garage 2.5 (S3) | — | Private object store for photos |
+| imgproxy | imgproxy 4 | — | Resized photos as AVIF/WebP under `/img/` |
+| RabbitMQ | RabbitMQ 4 | 15672 (UI) | Stock change and media events ([AsyncAPI](docs/api/events.asyncapi.yaml)) |
 | MongoDB | MongoDB 9 | 27017 | One shared database, `wp2-project` |
 
 Start with the [container diagram](docs/diagrams/c4/02-containers.puml), then see
@@ -156,7 +159,8 @@ Import `postman/Wovely.postman_collection.json` with `postman/local.postman_envi
 ## API documentation
 
 Each running service serves Swagger UI: [core](http://localhost:8081/swagger-ui.html),
-[products](http://localhost:8082/swagger-ui.html), [inventory](http://localhost:8083/swagger-ui.html).
+[products](http://localhost:8082/swagger-ui.html), [inventory](http://localhost:8083/swagger-ui.html),
+[media](http://localhost:8084/swagger-ui.html).
 `make openapi` exports the specs to [`docs/api/`](docs/api/).
 
 ## Diagrams

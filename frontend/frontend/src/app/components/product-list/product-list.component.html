@@ -104,10 +104,16 @@
       }
 
       <div class="grid">
-        @for (product of products(); track product.id) {
+        <!-- tracked by cover too: NgOptimizedImage can't switch sources on an existing element -->
+        @for (product of products(); track product.id + ':' + (product.images?.[0]?.mediaId ?? '')) {
           <article class="product-card">
             <div class="product-card__media">
-              <img [src]="product.imageUrl || 'placeholder-product.svg'" appFallback alt="" loading="lazy" width="400" height="500">
+              @if (product.images?.[0]; as cover) {
+                <img [ngSrc]="cover.urls.card" [loaderParams]="{ urls: cover.urls }" fill ngSrcset="640w, 1600w"
+                     sizes="(min-width: 1200px) 22vw, (min-width: 768px) 30vw, 50vw" alt="" appFallback>
+              } @else {
+                <img src="placeholder-product.svg" alt="" loading="lazy" width="400" height="500">
+              }
               <app-emission-badge class="product-card__eco" [level]="emissionOf(product)" [compact]="true" />
             </div>
             <h2 class="product-title">

@@ -278,6 +278,36 @@
                 ],
                 "type": "object"
             },
+            "JwtResponse": {
+                "properties": {
+                    "accessToken": {
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "expiresInMs": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "roles": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "tokenType": {
+                        "type": "string"
+                    },
+                    "username": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "LoginRequest": {
                 "properties": {
                     "password": {
@@ -372,6 +402,14 @@
                     "sellerName",
                     "shippingAddress"
                 ],
+                "type": "object"
+            },
+            "MessageResponse": {
+                "properties": {
+                    "message": {
+                        "type": "string"
+                    }
+                },
                 "type": "object"
             },
             "OrderDTO": {
@@ -1494,25 +1532,30 @@
         "/api/auth/refresh": {
             "post": {
                 "operationId": "refresh",
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "additionalProperties": {
-                                    "type": "string"
-                                },
-                                "type": "object"
-                            }
+                "parameters": [
+                    {
+                        "in": "cookie",
+                        "name": "wovely_refresh",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
                         }
                     },
-                    "required": true
-                },
+                    {
+                        "in": "header",
+                        "name": "X-XSRF-TOKEN",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "content": {
                             "*/*": {
                                 "schema": {
-                                    "type": "object"
+                                    "$ref": "#/components/schemas/JwtResponse"
                                 }
                             }
                         },
@@ -1542,7 +1585,7 @@
                         "content": {
                             "*/*": {
                                 "schema": {
-                                    "type": "object"
+                                    "$ref": "#/components/schemas/JwtResponse"
                                 }
                             }
                         },
@@ -1557,24 +1600,30 @@
         "/api/auth/signout": {
             "post": {
                 "operationId": "signout",
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "additionalProperties": {
-                                    "type": "string"
-                                },
-                                "type": "object"
-                            }
+                "parameters": [
+                    {
+                        "in": "cookie",
+                        "name": "wovely_refresh",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "header",
+                        "name": "X-XSRF-TOKEN",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
                         }
                     }
-                },
+                ],
                 "responses": {
                     "200": {
                         "content": {
                             "*/*": {
                                 "schema": {
-                                    "type": "object"
+                                    "$ref": "#/components/schemas/MessageResponse"
                                 }
                             }
                         },
@@ -2773,9 +2822,7 @@
                     "content": {
                         "application/json": {
                             "schema": {
-                                "additionalProperties": {
-                                    "type": "string"
-                                },
+                                "additionalProperties": {},
                                 "type": "object"
                             }
                         }

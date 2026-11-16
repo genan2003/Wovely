@@ -2,7 +2,7 @@
 !include <C4/C4_Container>
 title Wovely — containers (C4 level 2)
 
-' Derived from: docker-compose.yml, backend/gateway application.yml, ADR 0001–0003
+' Derived from: docker-compose.yml, backend/gateway application.yml, frontend nginx.conf, ADR 0001–0003, 0006
 LAYOUT_WITH_LEGEND()
 
 Person(buyer, "Buyer", "Browses, buys, reviews, chats")
@@ -10,13 +10,16 @@ Person(seller, "Seller", "Lists products, manages stock and orders")
 Person(admin, "Admin", "Moderates users, listings, orders")
 
 System_Boundary(wovely, "Wovely") {
-  Container(web, "Web app", "Angular 21 SPA on nginx", "UI; same-origin /api and /ws, no hardcoded backend URLs")
+  Container(web, "Web app", "Angular 21 SPA on nginx", "UI; same-origin /api and /ws, no hardcoded backend URLs; strict CSP + security headers")
   Container(gateway, "API gateway", "Spring Cloud Gateway (reactive)", "Routing, edge JWT check, /internal blocked, rate limits, correlation ids")
   Container(core, "Core service", "Spring Boot 4", "Auth/JWT, users, orders, wallet escrow, returns, reports, audit, chat (+ STOMP push)")
   Container(products, "Products service", "Spring Boot 4", "Catalog, categories, reviews, moderation; stock read model")
   Container(inventory, "Inventory service", "Spring Boot 4", "Single owner of stock: atomic reserve/release; outbox relay")
+  Container(media, "Media service", "Spring Boot 4", "Pre-signed uploads, validation + EXIF stripping, imgproxy URLs; outbox relay")
+  ContainerDb(garage, "Garage 2.5", "S3 object store", "Private bucket wovely-media: incoming/ (raw uploads), media/ (clean images)")
+  Container(imgproxy, "imgproxy 4", "Image server", "Signed renditions (thumb/card/full) as AVIF/WebP; reads media/ only")
   ContainerDb(mongo, "MongoDB 9", "Document DB", "Shared database wp2-project, one set of collections per service")
-  Container(rabbit, "RabbitMQ 4", "Message broker", "Exchange wovely.inventory: StockChanged events (quorum queue + DLQ)")
+  Container(rabbit, "RabbitMQ 4", "Message broker", "Exchanges wovely.inventory (StockChanged, quorum queue + DLQ) and wovely.media (MediaReady)")
   ContainerDb(redis, "Redis 7", "In-memory store", "Gateway rate-limit token buckets")
 }
 
@@ -27,6 +30,14 @@ Rel(web, gateway, "REST /api/**, STOMP /ws", "HTTP, WebSocket")
 Rel(gateway, core, "/api/** (rest), /ws")
 Rel(gateway, products, "/api/products|categories|reviews/**")
 Rel(gateway, inventory, "/api/inventory/**")
+Rel(gateway, media, "/api/media/**")
+Rel(web, garage, "PUT /wovely-media/… (pre-signed, nginx)", "HTTP")
+Rel(web, imgproxy, "GET /img/… (signed, nginx)", "HTTP")
+Rel(media, garage, "Read upload, store clean copy, lifecycle", "S3")
+Rel(products, media, "Attach / release listing and review photos", "REST /internal, API key")
+Rel(core, media, "Attach the workshop photo", "REST /internal, API key")
+Rel(imgproxy, garage, "Reads media/", "S3")
+Rel(media, rabbit, "Publishes MediaReady", "AMQP, publisher confirms")
 Rel(gateway, redis, "Token buckets")
 Rel(core, products, "Product snapshot (price, status)", "REST")
 Rel(core, inventory, "Reserve / release stock", "REST /internal, API key")
@@ -37,4 +48,5 @@ Rel(rabbit, products, "Delivers StockChanged", "AMQP")
 Rel(core, mongo, "users, orders, wallets, chat…")
 Rel(products, mongo, "products, reviews, categories")
 Rel(inventory, mongo, "inventory_items (+ outbox mark)")
+Rel(media, mongo, "media (+ outbox mark)")
 @enduml

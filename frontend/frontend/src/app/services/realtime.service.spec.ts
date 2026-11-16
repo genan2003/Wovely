@@ -4,7 +4,7 @@ import { vi } from 'vitest';
 import type { IMessage, StompConfig } from '@stomp/stompjs';
 
 import { RealtimeService } from './realtime.service';
-import { StorageService } from './storage.service';
+import { AuthService } from './auth.service';
 import { provideTestDefaults } from '../../testing/test-providers';
 import { ChatMessage } from '../models/chat.model';
 
@@ -22,7 +22,7 @@ describe('RealtimeService', () => {
     TestBed.configureTestingModule({
       providers: [
         ...provideTestDefaults(),
-        { provide: StorageService, useValue: { getToken: () => token, getUser: () => ({ id: 'me' }) } },
+        { provide: AuthService, useValue: { accessToken: () => token, user: () => ({ id: 'me' }) } },
       ],
     });
     http = TestBed.inject(HttpTestingController);

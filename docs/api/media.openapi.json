@@ -1,0 +1,461 @@
+{
+    "components": {
+        "schemas": {
+            "AttachRequest": {
+                "properties": {
+                    "attachedTo": {
+                        "maxLength": 200,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "ids": {
+                        "items": {
+                            "minLength": 1,
+                            "type": "string"
+                        },
+                        "maxItems": 20,
+                        "minItems": 0,
+                        "type": "array"
+                    },
+                    "ownerId": {
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "purpose": {
+                        "enum": [
+                            "LISTING",
+                            "REVIEW",
+                            "AVATAR",
+                            "CHAT"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "attachedTo",
+                    "ids",
+                    "ownerId",
+                    "purpose"
+                ],
+                "type": "object"
+            },
+            "CreateUploadRequest": {
+                "properties": {
+                    "contentType": {
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "purpose": {
+                        "enum": [
+                            "LISTING",
+                            "REVIEW",
+                            "AVATAR",
+                            "CHAT"
+                        ],
+                        "type": "string"
+                    },
+                    "sizeBytes": {
+                        "format": "int64",
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "contentType",
+                    "purpose",
+                    "sizeBytes"
+                ],
+                "type": "object"
+            },
+            "DetachRequest": {
+                "properties": {
+                    "attachedTo": {
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "delete": {
+                        "type": "boolean"
+                    },
+                    "ids": {
+                        "items": {
+                            "minLength": 1,
+                            "type": "string"
+                        },
+                        "maxItems": 20,
+                        "minItems": 0,
+                        "type": "array"
+                    }
+                },
+                "required": [
+                    "attachedTo",
+                    "ids"
+                ],
+                "type": "object"
+            },
+            "ImportRequest": {
+                "properties": {
+                    "attachedTo": {
+                        "maxLength": 200,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "ownerId": {
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "purpose": {
+                        "enum": [
+                            "LISTING",
+                            "REVIEW",
+                            "AVATAR",
+                            "CHAT"
+                        ],
+                        "type": "string"
+                    },
+                    "sourceUrl": {
+                        "maxLength": 2048,
+                        "minLength": 0,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "attachedTo",
+                    "ownerId",
+                    "purpose",
+                    "sourceUrl"
+                ],
+                "type": "object"
+            },
+            "MediaRef": {
+                "properties": {
+                    "contentType": {
+                        "type": "string"
+                    },
+                    "height": {
+                        "format": "int32",
+                        "type": "integer"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "purpose": {
+                        "type": "string"
+                    },
+                    "urls": {
+                        "additionalProperties": {
+                            "type": "string"
+                        },
+                        "type": "object"
+                    },
+                    "width": {
+                        "format": "int32",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "MediaResponse": {
+                "properties": {
+                    "contentType": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "height": {
+                        "format": "int32",
+                        "type": "integer"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "ownerId": {
+                        "type": "string"
+                    },
+                    "purpose": {
+                        "type": "string"
+                    },
+                    "rejectionReason": {
+                        "type": "string"
+                    },
+                    "sizeBytes": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "urls": {
+                        "additionalProperties": {
+                            "type": "string"
+                        },
+                        "type": "object"
+                    },
+                    "width": {
+                        "format": "int32",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "UploadTicket": {
+                "properties": {
+                    "confirmBy": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "headers": {
+                        "additionalProperties": {
+                            "type": "string"
+                        },
+                        "type": "object"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "method": {
+                        "type": "string"
+                    },
+                    "uploadUrl": {
+                        "type": "string"
+                    },
+                    "urlExpiresAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            }
+        },
+        "securitySchemes": {
+            "bearerJwt": {
+                "bearerFormat": "JWT",
+                "description": "Access token from POST /api/auth/signin (15 min)",
+                "scheme": "bearer",
+                "type": "http"
+            },
+            "internalApiKey": {
+                "description": "Service-to-service calls on /internal/** only",
+                "in": "header",
+                "name": "X-Internal-Api-Key",
+                "type": "apiKey"
+            }
+        }
+    },
+    "info": {
+        "description": "Handmade-goods marketplace. Errors use {status, error, message, path, timestamp}; /internal/** endpoints are service-to-service only and are not reachable through the gateway.",
+        "title": "Wovely \u2013 media API",
+        "version": "v1"
+    },
+    "openapi": "3.1.0",
+    "paths": {
+        "/api/media/uploads": {
+            "post": {
+                "operationId": "createUpload",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CreateUploadRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/UploadTicket"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "media-controller"
+                ]
+            }
+        },
+        "/api/media/{id}": {
+            "delete": {
+                "operationId": "delete",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "media-controller"
+                ]
+            },
+            "get": {
+                "operationId": "get",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MediaResponse"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "media-controller"
+                ]
+            }
+        },
+        "/api/media/{id}/confirm": {
+            "post": {
+                "operationId": "confirm",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MediaResponse"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "media-controller"
+                ]
+            }
+        },
+        "/internal/media/attach": {
+            "post": {
+                "operationId": "attach",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AttachRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/MediaRef"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "internal-media-controller"
+                ]
+            }
+        },
+        "/internal/media/detach": {
+            "post": {
+                "operationId": "detach",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DetachRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "internal-media-controller"
+                ]
+            }
+        },
+        "/internal/media/import": {
+            "post": {
+                "operationId": "importFrom",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ImportRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MediaRef"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "internal-media-controller"
+                ]
+            }
+        }
+    },
+    "security": [
+        {
+            "bearerJwt": []
+        }
+    ],
+    "servers": [
+        {
+            "description": "Gateway (browser entry point)",
+            "url": "http://localhost:8090"
+        }
+    ]
+}

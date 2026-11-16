@@ -2,7 +2,7 @@
 !include ../_theme.puml
 title Deployment — docker compose (local / CI)
 
-' Derived from: docker-compose.yml, frontend/frontend/nginx.conf, backend/Dockerfile
+' Derived from: docker-compose.yml, frontend/frontend/{nginx.conf,security-headers.conf}, infra/garage/garage.toml, backend/Dockerfile
 left to right direction
 actor "Browser" as Browser
 node "Docker host" {
@@ -14,11 +14,26 @@ node "Docker host" {
   database "wp2-project\nmongo:9.0.4" as mongo
   queue "rabbitmq\n4.4.0-management" as mq
   database "redis\n7.4.1" as redis
+  node "media\n:8084" as media
+  database "garage\nv2.5.0 · S3 :3900" as garage
+  node "imgproxy\nv4.0.24" as imgproxy
 }
 note right of gw
   Host ports: 4200 public;
-  8090, 8081-8083, 15672, 27017
+  8090, 8081-8084, 15672, 27017
   bound to 127.0.0.1 only (tooling)
+end note
+note top of fe
+  security-headers.conf on every response:
+  CSP (script-src 'self'; styles by per-response
+  nonce, sub_filter → ngCspNonce), Permissions-Policy,
+  COOP, XFO DENY, nosniff; HSTS only behind TLS.
+  index.html: Cache-Control no-store (PLAN.md 11.3)
+end note
+note bottom of garage
+  --single-node --default-bucket:
+  bucket + key from GARAGE_DEFAULT_*;
+  healthcheck: /garage health
 end note
 note bottom of core
   Every service: non-root user,
@@ -32,6 +47,12 @@ gw --> core
 gw --> prod
 gw --> inv
 gw --> redis
+gw --> media
+fe --> garage : /wovely-media/ (PUT only)
+fe --> imgproxy : /img/ (GET)
+media --> garage : S3
+imgproxy --> garage : S3 (media/ only)
+media --> mq : MediaReady
 core --> prod : REST
 core --> inv : /internal
 prod --> inv : /internal
@@ -40,4 +61,5 @@ mq --> prod : consume
 core --> mongo
 prod --> mongo
 inv --> mongo
+media --> mongo
 @enduml

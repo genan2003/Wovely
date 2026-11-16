@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ChatService } from '../../services/chat.service';
 import { RealtimeService } from '../../services/realtime.service';
 import { Subscription } from 'rxjs';
-import { StorageService } from '../../services/storage.service';
+import { AuthService } from '../../services/auth.service';
 import { PublicUserService } from '../../services/public-user.service';
 import { AdminService } from '../../services/admin.service';
 import { ChatMessage, Conversation } from '../../models/chat.model';
@@ -22,13 +22,13 @@ import { forkJoin, map, of, catchError } from 'rxjs';
 })
 export class MessageCenterComponent implements OnInit, OnDestroy {
   private chatService = inject(ChatService);
-  private storageService = inject(StorageService);
+  private auth = inject(AuthService);
   private publicUserService = inject(PublicUserService);
   private adminService = inject(AdminService);
   private dialog = inject(DialogService);
   private toast = inject(ToastService);
 
-  public currentUser = this.storageService.getUser()!;
+  public currentUser = this.auth.user()!;
   public conversations = signal<Conversation[]>([]);
   public selectedConversation = signal<Conversation | null>(null);
   public messages = signal<ChatMessage[]>([]);

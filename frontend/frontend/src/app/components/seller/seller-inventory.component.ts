@@ -6,7 +6,7 @@ import { classifyDelivery } from '../../models/delivery-emission';
 import { EmissionBadgeComponent } from '../shared/emission-badge/emission-badge.component';
 import { InventoryService } from '../../services/inventory.service';
 import { InventoryDashboard, InventoryItem } from '../../models/inventory.model';
-import { StorageService } from '../../services/storage.service';
+import { AuthService } from '../../services/auth.service';
 import { HttpErrorResponse } from '@angular/common/http';
 import { CategoryService } from '../../services/category.service';
 import { Category } from '../../models/category.model';
@@ -18,16 +18,18 @@ import { forkJoin, map, switchMap, of, catchError } from 'rxjs';
 type CategoryNode = Category & { children: CategoryNode[] };
 
 import { priceError } from '../../models/money';
+import { StoredImage } from '../../models/media.model';
+import { PhotoUploaderComponent } from '../shared/photo-uploader/photo-uploader.component';
 @Component({
   selector: 'app-seller-inventory',
-  imports: [FormsModule, RouterModule, EmissionBadgeComponent, ListingStatusComponent, DecimalPipe],
+  imports: [FormsModule, RouterModule, EmissionBadgeComponent, ListingStatusComponent, DecimalPipe, PhotoUploaderComponent],
   templateUrl: './seller-inventory.component.html',
   styleUrls: ['./seller-inventory.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SellerInventoryComponent implements OnInit {
   inventoryService = inject(InventoryService);
-  storageService = inject(StorageService);
+  auth = inject(AuthService);
   categoryService = inject(CategoryService);
   private dialog = inject(DialogService);
   private toast = inject(ToastService);
@@ -55,7 +57,10 @@ export class SellerInventoryComponent implements OnInit {
   formName = signal<string>('');
   formDescription = signal<string>('');
   formPrice = signal<number>(0);
-  formImageUrl = signal<string>('');
+  /** Listing photos (PLAN.md 7.2); the first is the cover. */
+  formImages = signal<StoredImage[]>([]);
+  photosBusy = signal(false);
+  photosTried = signal(false);
   formCo2Score = signal<string>('Low');
   formShipping = signal<string>('Standard');
   formIsHandmade = signal<boolean>(true);
@@ -81,7 +86,7 @@ export class SellerInventoryComponent implements OnInit {
   editName = signal<string>('');
   editPrice = signal<number>(0);
   editDescription = signal<string>('');
-  editImageUrl = signal<string>('');
+  editImages = signal<StoredImage[]>([]);
   editLowStockThreshold = signal<number>(5);
   editCity = signal<string>('');
   editRegion = signal<string>('');
@@ -127,7 +132,7 @@ export class SellerInventoryComponent implements OnInit {
   sellerName: string = '';
 
   ngOnInit(): void {
-    const user = this.storageService.getUser();
+    const user = this.auth.user();
     if (user) {
       this.sellerId = user.id;
       this.sellerName = user.username;
@@ -225,6 +230,14 @@ export class SellerInventoryComponent implements OnInit {
     this.showAddDialog.set(true);
   }
 
+  /** Photos still uploading or without a description block saving (the server requires alt text too). */
+  private photoProblem(images: StoredImage[]): string | null {
+    this.photosTried.set(true);
+    if (this.photosBusy()) return 'Wait for your photos to finish uploading.';
+    if (images.some((image) => !image.alt.trim())) return 'Describe each photo for people who can’t see it.';
+    return null;
+  }
+
   closeAddDialog(): void {
     this.showAddDialog.set(false);
     this.resetForm();
@@ -234,7 +247,8 @@ export class SellerInventoryComponent implements OnInit {
     this.formName.set('');
     this.formDescription.set('');
     this.formPrice.set(0);
-    this.formImageUrl.set('');
+    this.formImages.set([]);
+    this.photosTried.set(false);
     this.formCo2Score.set('Low');
     this.formShipping.set('Standard');
     this.formLocalPickup.set(false);
@@ -266,6 +280,11 @@ export class SellerInventoryComponent implements OnInit {
       this.addError.set('Please select a category.');
       return;
     }
+    const photoProblem = this.photoProblem(this.formImages());
+    if (photoProblem) {
+      this.addError.set(photoProblem);
+      return;
+    }
 
     this.addLoading.set(true);
 
@@ -273,7 +292,7 @@ export class SellerInventoryComponent implements OnInit {
       productName: this.formName(),
       description: this.formDescription(),
       price: this.formPrice(),
-      imageUrl: this.formImageUrl(),
+      images: this.formImages(),
       category: this.selectedCategoryName(),
       categoryPath: this.selectedCategoryPath(),
       co2EmissionScore: this.formCo2Score(),
@@ -317,7 +336,8 @@ export class SellerInventoryComponent implements OnInit {
     this.editName.set(item.productName);
     this.editPrice.set(item.price);
     this.editDescription.set(item.description || '');
-    this.editImageUrl.set(item.imageUrl || '');
+    this.editImages.set(item.images ?? []);
+    this.photosTried.set(false);
     this.editLowStockThreshold.set(item.lowStockThreshold || 5);
     this.editCity.set(item.city || '');
     this.editRegion.set(item.region || '');
@@ -339,7 +359,7 @@ export class SellerInventoryComponent implements OnInit {
     this.restockError.set(null);
 
     if (this.isEditMode()) {
-      const editPriceProblem = priceError(this.editPrice());
+      const editPriceProblem = priceError(this.editPrice()) ?? this.photoProblem(this.editImages());
       if (editPriceProblem) {
         this.restockLoading.set(false);
         this.restockError.set(editPriceProblem);
@@ -350,7 +370,7 @@ export class SellerInventoryComponent implements OnInit {
         productName: this.editName(),
         price: this.editPrice(),
         description: this.editDescription(),
-        imageUrl: this.editImageUrl(),
+        images: this.editImages(),
         lowStockThreshold: this.editLowStockThreshold(),
         stockQuantity: this.restockQuantity(),
         city: this.editCity(),

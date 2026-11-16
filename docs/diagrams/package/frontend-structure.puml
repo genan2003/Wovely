@@ -16,9 +16,9 @@ skinparam cloud {
 rectangle "**Shell**\napp.ts: nav, menus, skip link\napp.routes.ts: lazy routes" as Shell
 rectangle "**guards/**\nauthGuard\nroleGuard(...roles)" as Guards
 rectangle "**components/** (pages)\ncatalog, product, cart and checkout\nseller/*, admin/*, messages, settings" as Pages
-rectangle "**components/shared/**, **directives/**\ntoast-outlet, confirm-dialog, empty-state, rating\nbadges, wallet, addresses, image fallback" as Shared
-rectangle "**services/**\nAuthService (user signal, the source of who is signed in)\nCartService, FavoriteService (storage follows the user)\nToastService, DialogService, RealtimeService (STOMP)\ndomain API services" as Services
-rectangle "**interceptors/**\nauthInterceptor: token, refresh once on 401,\nend session, announce 403" as Interceptors
+rectangle "**components/shared/**, **directives/**\ntoast-outlet, confirm-dialog, empty-state, rating\nbadges, wallet, addresses, image fallback\nphoto-uploader, photo-gallery (PLAN 7.2)" as Shared
+rectangle "**services/**\nAuthService (user signal, access token in memory,\nrestores the session from the HttpOnly cookie at start-up)\nCartService, FavoriteService (storage follows the user)\nMediaService (ticket → direct PUT → confirm), renditionLoader (NgOptimizedImage)\nToastService, DialogService, RealtimeService (STOMP)\ndomain API services" as Services
+rectangle "**interceptors/**\nauthInterceptor: in-memory token, cookie refresh once on 401,\nend session, announce 403" as Interceptors
 rectangle "**styles.css**\ndesign tokens, light and dark" as Tokens
 cloud "gateway\n/api, /ws" as Gateway
 

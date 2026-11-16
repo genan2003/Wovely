@@ -5,7 +5,6 @@ import java.util.List;
 public class JwtResponse {
     private String token;
     private String type = "Bearer";
-    private String refreshToken;
     private Long expiresInMs;
     private String id;
     private String username;
@@ -64,16 +63,12 @@ public class JwtResponse {
         return roles;
     }
 
-    public String getRefreshToken() {
-        return refreshToken;
-    }
-
     public Long getExpiresInMs() {
         return expiresInMs;
     }
 
-    public JwtResponse withRefresh(String refreshToken, long expiresInMs) {
-        this.refreshToken = refreshToken;
+    /** Access-token lifetime. The refresh token never appears in a body: it is an HttpOnly cookie (PLAN.md 11.2). */
+    public JwtResponse withExpiry(long expiresInMs) {
         this.expiresInMs = expiresInMs;
         return this;
     }

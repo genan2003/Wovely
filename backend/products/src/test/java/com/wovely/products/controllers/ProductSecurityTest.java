@@ -43,6 +43,7 @@ import com.wovely.products.support.TestTokens;
 class ProductSecurityTest extends SecuredWebMvcTest {
 
     @MockitoBean ProductRepository productRepository;
+    @MockitoBean com.wovely.common.media.MediaClient mediaClient;
     @MockitoBean CategoryRepository categoryRepository;
     @MockitoBean StockService stockService;
     @MockitoBean CatalogQueryService catalogQuery;
@@ -90,7 +91,9 @@ class ProductSecurityTest extends SecuredWebMvcTest {
             .andExpect(jsonPath("$.sellerId").value(TestTokens.SELLER_ID));
         ArgumentCaptor<Product> saved = ArgumentCaptor.forClass(Product.class);
         verify(productRepository).save(saved.capture());
-        assertThat(saved.getValue().getId()).as("client id must be ignored").isNull();
+        // the server picks the id itself (PLAN.md 7.2: photos are attached to it before the save)
+        assertThat(saved.getValue().getId()).as("client id must be ignored")
+            .matches("[0-9a-f]{24}").isNotEqualTo("p-1");
     }
 
     @Test

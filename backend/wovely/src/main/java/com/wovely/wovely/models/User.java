@@ -42,7 +42,8 @@ public class User {
 
     // Seller profile fields
     private String makerStory;
-    private String workshopImageUrl;
+    /** The maker's workshop photo, uploaded through the media service (PLAN.md 7.2). */
+    private ProfileImage workshopImage;
     private String city;
     private String region;
 
@@ -140,12 +141,17 @@ public class User {
         this.makerStory = makerStory;
     }
 
+    /** Read-only alias for one release: the workshop photo's {@code card} rendition. */
     public String getWorkshopImageUrl() {
-        return workshopImageUrl;
+        return workshopImage == null ? null : workshopImage.cardUrl();
     }
 
-    public void setWorkshopImageUrl(String workshopImageUrl) {
-        this.workshopImageUrl = workshopImageUrl;
+    public ProfileImage getWorkshopImage() {
+        return workshopImage;
+    }
+
+    public void setWorkshopImage(ProfileImage workshopImage) {
+        this.workshopImage = workshopImage;
     }
 
     public String getCity() {

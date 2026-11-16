@@ -100,8 +100,11 @@ describe('CartService per-user storage (PLAN.md 5.6)', () => {
 
   it('moves the old shared cart to a returning signed-in user', () => {
     localStorage.setItem('wovely_cart', JSON.stringify([basket]));
-    sessionStorage.setItem('auth-user', JSON.stringify(anAuthUser({ id: 'alice' })));
-    const cart = setup();
+    TestBed.configureTestingModule({ providers: provideTestDefaults() });
+    // restored from the refresh cookie before anything else runs (PLAN.md 11.2)
+    TestBed.inject(AuthService).user.set(anAuthUser({ id: 'alice' }));
+    const cart = TestBed.inject(CartService);
+    TestBed.tick();
 
     expect(cart.items().map((i) => i.id)).toEqual(['p-1']);
     expect(saved('wovely_cart_alice').length).toBe(1);

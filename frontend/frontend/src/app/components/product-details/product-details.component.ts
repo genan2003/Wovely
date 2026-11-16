@@ -5,6 +5,7 @@ import { EmissionBadgeComponent } from '../shared/emission-badge/emission-badge.
 import { EmptyStateComponent } from '../shared/empty-state/empty-state.component';
 import { RatingComponent } from '../shared/rating/rating.component';
 import { ImageFallbackDirective } from '../../directives/image-fallback.directive';
+import { PhotoGalleryComponent } from '../shared/photo-gallery/photo-gallery.component';
 import { classifyDelivery } from '../../models/delivery-emission';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -32,6 +33,7 @@ import { ToastService } from '../../services/toast.service';
     EmptyStateComponent,
     RatingComponent,
     ImageFallbackDirective,
+    PhotoGalleryComponent,
     DecimalPipe,
   ],
   templateUrl: './product-details.component.html',

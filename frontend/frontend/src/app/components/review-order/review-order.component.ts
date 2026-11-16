@@ -1,4 +1,6 @@
 import { StarInputComponent } from '../shared/star-input/star-input.component';
+import { PhotoUploaderComponent } from '../shared/photo-uploader/photo-uploader.component';
+import { StoredImage, toRefs } from '../../models/media.model';
 import { NgOptimizedImage } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 
@@ -7,7 +9,7 @@ import { FormsModule } from '@angular/forms';
 import { OrderService } from '../../services/order.service';
 import { ReviewService } from '../../services/review.service';
 import { PublicUserService } from '../../services/public-user.service';
-import { StorageService } from '../../services/storage.service';
+import { AuthService } from '../../services/auth.service';
 import { Order } from '../../models/order.model';
 import { forkJoin } from 'rxjs';
 import { ToastService } from '../../services/toast.service';
@@ -18,11 +20,12 @@ interface ItemReviewDraft {
   imageUrl?: string;
   rating: number;
   comment: string;
+  photos: StoredImage[];
 }
 
 @Component({
   selector: 'app-review-order',
-  imports: [NgOptimizedImage, RouterModule, FormsModule, StarInputComponent],
+  imports: [NgOptimizedImage, RouterModule, FormsModule, StarInputComponent, PhotoUploaderComponent],
   templateUrl: './review-order.component.html',
   styleUrl: './review-order.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -33,7 +36,7 @@ export class ReviewOrderComponent implements OnInit {
   private orderService = inject(OrderService);
   private reviewService = inject(ReviewService);
   private publicUserService = inject(PublicUserService);
-  private storageService = inject(StorageService);
+  private auth = inject(AuthService);
   private toast = inject(ToastService);
 
   public order = signal<Order | null>(null);
@@ -46,6 +49,12 @@ export class ReviewOrderComponent implements OnInit {
   readonly shipping = signal(0);
 
   public itemReviews = signal<ItemReviewDraft[]>([]);
+  /** Items whose photos are still uploading (PLAN.md 7.2). */
+  private readonly uploading = signal<ReadonlySet<string>>(new Set());
+  readonly photosBusy = computed(() => this.uploading().size > 0);
+  /** Every photo described; descriptions are flagged once posting was tried. */
+  readonly photosDescribed = computed(() => this.itemReviews().every((r) => r.photos.every((p) => p.alt.trim())));
+  readonly triedPosting = signal(false);
 
   /** Every rating set: posting partially would save the item reviews and then fail on the seller review. */
   readonly allRated = computed(
@@ -74,6 +83,7 @@ export class ReviewOrderComponent implements OnInit {
             imageUrl: item.imageUrl,
             rating: 0,
             comment: '',
+            photos: [],
           })),
         );
         this.loading.set(false);
@@ -91,21 +101,37 @@ export class ReviewOrderComponent implements OnInit {
     );
   }
 
+  setPhotos(index: number, photos: StoredImage[]): void {
+    this.itemReviews.update((reviews) => reviews.map((review, i) => (i === index ? { ...review, photos } : review)));
+  }
+
+  setUploading(productId: string, busy: boolean): void {
+    this.uploading.update((set) => {
+      const next = new Set(set);
+      if (busy) next.add(productId);
+      else next.delete(productId);
+      return next;
+    });
+  }
+
   postReviews(): void {
-    const user = this.storageService.getUser();
+    const user = this.auth.user();
     const order = this.order();
-    if (!user || !order || !this.allRated()) return;
+    this.triedPosting.set(true);
+    if (!user || !order || !this.allRated() || this.photosBusy()) return;
+    if (!this.photosDescribed()) {
+      this.toast.info('Describe each photo before posting.');
+      return;
+    }
 
     this.submitting.set(true);
 
     const itemReviewRequests = this.itemReviews().map((ir) => {
       return this.reviewService.createReview({
         productId: ir.productId,
-        userId: user.id,
-        username: user.username,
         rating: ir.rating,
         comment: ir.comment,
-        photoUrls: [],
+        photos: toRefs(ir.photos),
       });
     });
 

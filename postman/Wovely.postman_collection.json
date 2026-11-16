@@ -49,9 +49,22 @@
                   "  pm.expect(body.id).to.be.a(\"string\").and.not.empty;",
                   "  pm.expect(body.roles).to.be.an(\"array\").that.is.not.empty;",
                   "});",
-                  "pm.test(\"returns a refresh token and short TTL (PLAN 2.9)\", () => {",
-                  "  pm.expect(body.refreshToken).to.be.a(\"string\").and.not.empty;",
-                  "  pm.expect(body.expiresInMs).to.be.at.most(3600000);",
+                  "pm.test(\"short-lived access token (PLAN 2.9)\", () => pm.expect(body.expiresInMs).to.be.at.most(3600000));",
+                  "",
+                  "const setCookies = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value);",
+                  "const setCookie = name => setCookies.find(v => v.startsWith(name + \"=\"));",
+                  "const cookieValue = name => { const c = setCookie(name); return c === undefined ? undefined : c.split(\";\")[0].slice(name.length + 1); };",
+                  "",
+                  "pm.test(\"refresh token only as an HttpOnly cookie, never in the body (PLAN 11.2)\", () => {",
+                  "  pm.expect(body).to.not.have.property(\"refreshToken\");",
+                  "  const refresh = setCookie(\"wovely_refresh\");",
+                  "  pm.expect(refresh, \"wovely_refresh cookie\").to.be.a(\"string\");",
+                  "  [\"HttpOnly\", \"Secure\", \"SameSite=Strict\", \"Path=/api/auth\"].forEach(flag => pm.expect(refresh).to.include(flag));",
+                  "});",
+                  "pm.test(\"readable CSRF cookie for the double submit (PLAN 11.2)\", () => {",
+                  "  const csrf = setCookie(\"XSRF-TOKEN\");",
+                  "  pm.expect(csrf, \"XSRF-TOKEN cookie\").to.be.a(\"string\").and.not.include(\"HttpOnly\");",
+                  "  [\"Secure\", \"SameSite=Strict\", \"Path=/;\"].forEach(flag => pm.expect(csrf).to.include(flag));",
                   "});",
                   "pm.collectionVariables.set(\"adminToken\", body.accessToken);",
                   "pm.collectionVariables.set(\"adminId\", body.id);"
@@ -99,9 +112,22 @@
                   "  pm.expect(body.id).to.be.a(\"string\").and.not.empty;",
                   "  pm.expect(body.roles).to.be.an(\"array\").that.is.not.empty;",
                   "});",
-                  "pm.test(\"returns a refresh token and short TTL (PLAN 2.9)\", () => {",
-                  "  pm.expect(body.refreshToken).to.be.a(\"string\").and.not.empty;",
-                  "  pm.expect(body.expiresInMs).to.be.at.most(3600000);",
+                  "pm.test(\"short-lived access token (PLAN 2.9)\", () => pm.expect(body.expiresInMs).to.be.at.most(3600000));",
+                  "",
+                  "const setCookies = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value);",
+                  "const setCookie = name => setCookies.find(v => v.startsWith(name + \"=\"));",
+                  "const cookieValue = name => { const c = setCookie(name); return c === undefined ? undefined : c.split(\";\")[0].slice(name.length + 1); };",
+                  "",
+                  "pm.test(\"refresh token only as an HttpOnly cookie, never in the body (PLAN 11.2)\", () => {",
+                  "  pm.expect(body).to.not.have.property(\"refreshToken\");",
+                  "  const refresh = setCookie(\"wovely_refresh\");",
+                  "  pm.expect(refresh, \"wovely_refresh cookie\").to.be.a(\"string\");",
+                  "  [\"HttpOnly\", \"Secure\", \"SameSite=Strict\", \"Path=/api/auth\"].forEach(flag => pm.expect(refresh).to.include(flag));",
+                  "});",
+                  "pm.test(\"readable CSRF cookie for the double submit (PLAN 11.2)\", () => {",
+                  "  const csrf = setCookie(\"XSRF-TOKEN\");",
+                  "  pm.expect(csrf, \"XSRF-TOKEN cookie\").to.be.a(\"string\").and.not.include(\"HttpOnly\");",
+                  "  [\"Secure\", \"SameSite=Strict\", \"Path=/;\"].forEach(flag => pm.expect(csrf).to.include(flag));",
                   "});",
                   "pm.collectionVariables.set(\"sellerToken\", body.accessToken);",
                   "pm.collectionVariables.set(\"sellerId\", body.id);"
@@ -149,9 +175,22 @@
                   "  pm.expect(body.id).to.be.a(\"string\").and.not.empty;",
                   "  pm.expect(body.roles).to.be.an(\"array\").that.is.not.empty;",
                   "});",
-                  "pm.test(\"returns a refresh token and short TTL (PLAN 2.9)\", () => {",
-                  "  pm.expect(body.refreshToken).to.be.a(\"string\").and.not.empty;",
-                  "  pm.expect(body.expiresInMs).to.be.at.most(3600000);",
+                  "pm.test(\"short-lived access token (PLAN 2.9)\", () => pm.expect(body.expiresInMs).to.be.at.most(3600000));",
+                  "",
+                  "const setCookies = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value);",
+                  "const setCookie = name => setCookies.find(v => v.startsWith(name + \"=\"));",
+                  "const cookieValue = name => { const c = setCookie(name); return c === undefined ? undefined : c.split(\";\")[0].slice(name.length + 1); };",
+                  "",
+                  "pm.test(\"refresh token only as an HttpOnly cookie, never in the body (PLAN 11.2)\", () => {",
+                  "  pm.expect(body).to.not.have.property(\"refreshToken\");",
+                  "  const refresh = setCookie(\"wovely_refresh\");",
+                  "  pm.expect(refresh, \"wovely_refresh cookie\").to.be.a(\"string\");",
+                  "  [\"HttpOnly\", \"Secure\", \"SameSite=Strict\", \"Path=/api/auth\"].forEach(flag => pm.expect(refresh).to.include(flag));",
+                  "});",
+                  "pm.test(\"readable CSRF cookie for the double submit (PLAN 11.2)\", () => {",
+                  "  const csrf = setCookie(\"XSRF-TOKEN\");",
+                  "  pm.expect(csrf, \"XSRF-TOKEN cookie\").to.be.a(\"string\").and.not.include(\"HttpOnly\");",
+                  "  [\"Secure\", \"SameSite=Strict\", \"Path=/;\"].forEach(flag => pm.expect(csrf).to.include(flag));",
                   "});",
                   "pm.collectionVariables.set(\"buyerToken\", body.accessToken);",
                   "pm.collectionVariables.set(\"buyerId\", body.id);"
@@ -320,14 +359,86 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
-                  "pm.collectionVariables.set(\"refreshA\", pm.response.json().refreshToken);"
+                  "",
+                  "const setCookies = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value);",
+                  "const setCookie = name => setCookies.find(v => v.startsWith(name + \"=\"));",
+                  "const cookieValue = name => { const c = setCookie(name); return c === undefined ? undefined : c.split(\";\")[0].slice(name.length + 1); };",
+                  "",
+                  "pm.test(\"rotated session cookies are set\", () => {",
+                  "  pm.expect(cookieValue(\"wovely_refresh\")).to.be.a(\"string\").and.not.empty;",
+                  "  pm.expect(cookieValue(\"XSRF-TOKEN\")).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "pm.collectionVariables.set(\"refreshA\", cookieValue(\"wovely_refresh\"));",
+                  "pm.collectionVariables.set(\"csrfA\", cookieValue(\"XSRF-TOKEN\"));"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Refresh → new access + rotated refresh (PLAN 2.9)",
+          "name": "Refresh with the cookie but no CSRF header → 403 (PLAN 11.2)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "wovely_refresh={{refreshA}}"
+              }
+            ],
+            "url": "{{baseUrlCore}}/api/auth/refresh",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"names the CSRF check\", () => pm.expect(pm.response.json().message).to.match(/CSRF/));",
+                  "pm.test(\"leaves the cookies alone\", () => pm.expect(pm.response.headers.has(\"Set-Cookie\")).to.be.false);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh with a guessed CSRF token → 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "wovely_refresh={{refreshA}}"
+              },
+              {
+                "key": "X-XSRF-TOKEN",
+                "value": "guessed"
+              }
+            ],
+            "url": "{{baseUrlCore}}/api/auth/refresh",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh token in the body is no longer accepted → 401",
           "request": {
             "method": "POST",
             "header": [
@@ -357,42 +468,237 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
-                  "const body = pm.response.json();",
-                  "pm.test(\"new tokens\", () => {",
-                  "  pm.expect(body.accessToken).to.be.a(\"string\").and.not.empty;",
-                  "  pm.expect(body.refreshToken).to.not.eql(pm.collectionVariables.get(\"refreshA\"));",
-                  "  pm.expect(body.username).to.eql(pm.collectionVariables.get(\"newUsername\"));",
-                  "});",
-                  "pm.collectionVariables.set(\"refreshB\", body.refreshToken);"
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Reusing a rotated refresh token → 401 (theft detection)",
+          "name": "Refresh → new access token + rotated cookies (PLAN 2.9, 11.2)",
           "request": {
             "method": "POST",
             "header": [
               {
-                "key": "Content-Type",
-                "value": "application/json"
+                "key": "Cookie",
+                "value": "wovely_refresh={{refreshA}}"
+              },
+              {
+                "key": "X-XSRF-TOKEN",
+                "value": "{{csrfA}}"
               }
             ],
             "url": "{{baseUrlCore}}/api/auth/refresh",
             "description": "",
             "auth": {
               "type": "noauth"
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refreshToken\": \"{{refreshA}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"new access token, no refresh token in the body\", () => {",
+                  "  pm.expect(body.accessToken).to.be.a(\"string\").and.not.empty;",
+                  "  pm.expect(body).to.not.have.property(\"refreshToken\");",
+                  "  pm.expect(body.username).to.eql(pm.collectionVariables.get(\"newUsername\"));",
+                  "});",
+                  "",
+                  "const setCookies = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value);",
+                  "const setCookie = name => setCookies.find(v => v.startsWith(name + \"=\"));",
+                  "const cookieValue = name => { const c = setCookie(name); return c === undefined ? undefined : c.split(\";\")[0].slice(name.length + 1); };",
+                  "",
+                  "pm.test(\"rotated session cookies are set\", () => {",
+                  "  pm.expect(cookieValue(\"wovely_refresh\")).to.be.a(\"string\").and.not.empty;",
+                  "  pm.expect(cookieValue(\"XSRF-TOKEN\")).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "pm.collectionVariables.set(\"refreshB\", cookieValue(\"wovely_refresh\"));",
+                  "pm.collectionVariables.set(\"csrfB\", cookieValue(\"XSRF-TOKEN\"));",
+                  "pm.test(\"both cookies rotated\", () => {",
+                  "  pm.expect(pm.collectionVariables.get(\"refreshB\")).to.not.eql(pm.collectionVariables.get(\"refreshA\"));",
+                  "  pm.expect(pm.collectionVariables.get(\"csrfB\")).to.not.eql(pm.collectionVariables.get(\"csrfA\"));",
+                  "});"
+                ]
               }
+            }
+          ]
+        },
+        {
+          "name": "Same spent cookie again at once (a second tab) → 200, not theft",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "wovely_refresh={{refreshA}}"
+              },
+              {
+                "key": "X-XSRF-TOKEN",
+                "value": "{{csrfA}}"
+              }
+            ],
+            "url": "{{baseUrlCore}}/api/auth/refresh",
+            "description": "Tabs share cookies, so two refreshes can race. A reuse within REFRESH_REUSE_GRACE_MS (10 s) of the rotation gets its own session while the successor is still live.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const setCookies = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value);",
+                  "const setCookie = name => setCookies.find(v => v.startsWith(name + \"=\"));",
+                  "const cookieValue = name => { const c = setCookie(name); return c === undefined ? undefined : c.split(\";\")[0].slice(name.length + 1); };",
+                  "",
+                  "pm.test(\"rotated session cookies are set\", () => {",
+                  "  pm.expect(cookieValue(\"wovely_refresh\")).to.be.a(\"string\").and.not.empty;",
+                  "  pm.expect(cookieValue(\"XSRF-TOKEN\")).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "pm.collectionVariables.set(\"refreshA2\", cookieValue(\"wovely_refresh\"));",
+                  "pm.collectionVariables.set(\"csrfA2\", cookieValue(\"XSRF-TOKEN\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Forged sign-out without CSRF → 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "wovely_refresh={{refreshB}}"
+              }
+            ],
+            "url": "{{baseUrlCore}}/api/auth/signout",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"leaves the cookies alone\", () => pm.expect(pm.response.headers.has(\"Set-Cookie\")).to.be.false);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sign out revokes the session and clears the cookies",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "wovely_refresh={{refreshB}}"
+              },
+              {
+                "key": "X-XSRF-TOKEN",
+                "value": "{{csrfB}}"
+              }
+            ],
+            "url": "{{baseUrlCore}}/api/auth/signout",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const setCookies = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value);",
+                  "const setCookie = name => setCookies.find(v => v.startsWith(name + \"=\"));",
+                  "const cookieValue = name => { const c = setCookie(name); return c === undefined ? undefined : c.split(\";\")[0].slice(name.length + 1); };",
+                  "",
+                  "pm.test(\"clears both session cookies\", () => {",
+                  "  pm.expect(setCookie(\"wovely_refresh\")).to.match(/^wovely_refresh=;/).and.to.include(\"Max-Age=0\");",
+                  "  pm.expect(setCookie(\"XSRF-TOKEN\")).to.match(/^XSRF-TOKEN=;/).and.to.include(\"Max-Age=0\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Signed-out cookie → 401 and cleared",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "wovely_refresh={{refreshB}}"
+              },
+              {
+                "key": "X-XSRF-TOKEN",
+                "value": "{{csrfB}}"
+              }
+            ],
+            "url": "{{baseUrlCore}}/api/auth/refresh",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "",
+                  "const setCookies = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value);",
+                  "const setCookie = name => setCookies.find(v => v.startsWith(name + \"=\"));",
+                  "const cookieValue = name => { const c = setCookie(name); return c === undefined ? undefined : c.split(\";\")[0].slice(name.length + 1); };",
+                  "",
+                  "pm.test(\"clears both session cookies\", () => {",
+                  "  pm.expect(setCookie(\"wovely_refresh\")).to.match(/^wovely_refresh=;/).and.to.include(\"Max-Age=0\");",
+                  "  pm.expect(setCookie(\"XSRF-TOKEN\")).to.match(/^XSRF-TOKEN=;/).and.to.include(\"Max-Age=0\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Spent cookie once its successor is gone → 401 (theft detection)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "wovely_refresh={{refreshA}}"
+              },
+              {
+                "key": "X-XSRF-TOKEN",
+                "value": "{{csrfA}}"
+              }
+            ],
+            "url": "{{baseUrlCore}}/api/auth/refresh",
+            "description": "",
+            "auth": {
+              "type": "noauth"
             }
           },
           "event": [
@@ -413,23 +719,18 @@
             "method": "POST",
             "header": [
               {
-                "key": "Content-Type",
-                "value": "application/json"
+                "key": "Cookie",
+                "value": "wovely_refresh={{refreshA2}}"
+              },
+              {
+                "key": "X-XSRF-TOKEN",
+                "value": "{{csrfA2}}"
               }
             ],
             "url": "{{baseUrlCore}}/api/auth/refresh",
             "description": "",
             "auth": {
               "type": "noauth"
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refreshToken\": \"{{refreshB}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "event": [
@@ -445,28 +746,14 @@
           ]
         },
         {
-          "name": "Sign out is idempotent",
+          "name": "Sign out without a cookie is idempotent",
           "request": {
             "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
+            "header": [],
             "url": "{{baseUrlCore}}/api/auth/signout",
             "description": "",
             "auth": {
               "type": "noauth"
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refreshToken\": \"{{refreshB}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "event": [
@@ -475,35 +762,39 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const setCookies = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value);",
+                  "const setCookie = name => setCookies.find(v => v.startsWith(name + \"=\"));",
+                  "const cookieValue = name => { const c = setCookie(name); return c === undefined ? undefined : c.split(\";\")[0].slice(name.length + 1); };",
+                  "",
+                  "pm.test(\"clears both session cookies\", () => {",
+                  "  pm.expect(setCookie(\"wovely_refresh\")).to.match(/^wovely_refresh=;/).and.to.include(\"Max-Age=0\");",
+                  "  pm.expect(setCookie(\"XSRF-TOKEN\")).to.match(/^XSRF-TOKEN=;/).and.to.include(\"Max-Age=0\");",
+                  "});"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Refresh with garbage → 401",
+          "name": "Refresh with a garbage cookie → 401",
           "request": {
             "method": "POST",
             "header": [
               {
-                "key": "Content-Type",
-                "value": "application/json"
+                "key": "Cookie",
+                "value": "wovely_refresh=nope"
+              },
+              {
+                "key": "X-XSRF-TOKEN",
+                "value": "nope"
               }
             ],
             "url": "{{baseUrlCore}}/api/auth/refresh",
             "description": "",
             "auth": {
               "type": "noauth"
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refreshToken\": \"nope\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "event": [
@@ -752,7 +1043,8 @@
                   "  const roles = pm.response.json().roles;",
                   "  pm.expect(roles).to.include(\"ROLE_SELLER\");",
                   "  pm.expect(roles).to.not.include(\"ROLE_ADMIN\");",
-                  "});"
+                  "});",
+                  "pm.collectionVariables.set(\"makerToken\", pm.response.json().accessToken);"
                 ]
               }
             }
@@ -1305,6 +1597,1381 @@
       ]
     },
     {
+      "name": "Web security headers",
+      "description": "PLAN.md 11.3 — nginx serves the SPA with a strict Content-Security-Policy (fresh nonce per response), Permissions-Policy, COOP and, behind TLS only, HSTS.",
+      "item": [
+        {
+          "name": "Shell page has a strict CSP with a fresh nonce",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrlWeb}}/",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const csp = pm.response.headers.get(\"Content-Security-Policy\") || \"\";",
+                  "const directive = name => (csp.split(\";\").map(d => d.trim().split(/\\s+/)).find(d => d[0] === name) || []).slice(1);",
+                  "const headerNonce = (directive(\"style-src\").find(v => v.startsWith(\"'nonce-\")) || \"\").slice(7, -1);",
+                  "pm.test(\"strict CSP: scripts only from self, styles by per-response nonce\", () => {",
+                  "  pm.expect(directive(\"default-src\")).to.eql([\"'self'\"]);",
+                  "  pm.expect(directive(\"script-src\")).to.eql([\"'self'\"]);",
+                  "  pm.expect(directive(\"object-src\")).to.eql([\"'none'\"]);",
+                  "  pm.expect(directive(\"frame-ancestors\")).to.eql([\"'none'\"]);",
+                  "  pm.expect(csp).to.not.include(\"unsafe-eval\");",
+                  "  pm.expect(headerNonce).to.match(/^[0-9a-f]{32}$/);",
+                  "});",
+                  "pm.test(\"the page carries the same nonce and no placeholder\", () => {",
+                  "  const html = pm.response.text();",
+                  "  pm.expect(html).to.not.include(\"__CSP_NONCE__\");",
+                  "  pm.expect(html).to.match(new RegExp('ngcspnonce=\"' + headerNonce + '\"', \"i\"));",
+                  "  pm.expect(html, \"no inline event handlers (critical-CSS onload)\").to.not.match(/\\son[a-z]+=/i);",
+                  "});",
+                  "pm.test(\"hardening headers\", () => {",
+                  "  pm.expect(pm.response.headers.get(\"X-Content-Type-Options\")).to.eql(\"nosniff\");",
+                  "  pm.expect(pm.response.headers.get(\"X-Frame-Options\")).to.eql(\"DENY\");",
+                  "  pm.expect(pm.response.headers.get(\"Referrer-Policy\")).to.eql(\"strict-origin-when-cross-origin\");",
+                  "  pm.expect(pm.response.headers.get(\"Cross-Origin-Opener-Policy\")).to.eql(\"same-origin\");",
+                  "  pm.expect(pm.response.headers.get(\"Permissions-Policy\")).to.include(\"camera=()\").and.include(\"geolocation=()\");",
+                  "});",
+                  "pm.test(\"the shell is never cached (its nonce is single-use)\", () =>",
+                  "  pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\"));",
+                  "",
+                  "pm.test(\"no HSTS over plain HTTP\", () => pm.expect(pm.response.headers.has(\"Strict-Transport-Security\")).to.be.false);",
+                  "pm.collectionVariables.set(\"cspNonce\", headerNonce);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Deep link gets the same headers and a different nonce",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrlWeb}}/seller/orders",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const csp = pm.response.headers.get(\"Content-Security-Policy\") || \"\";",
+                  "const directive = name => (csp.split(\";\").map(d => d.trim().split(/\\s+/)).find(d => d[0] === name) || []).slice(1);",
+                  "const headerNonce = (directive(\"style-src\").find(v => v.startsWith(\"'nonce-\")) || \"\").slice(7, -1);",
+                  "pm.test(\"strict CSP: scripts only from self, styles by per-response nonce\", () => {",
+                  "  pm.expect(directive(\"default-src\")).to.eql([\"'self'\"]);",
+                  "  pm.expect(directive(\"script-src\")).to.eql([\"'self'\"]);",
+                  "  pm.expect(directive(\"object-src\")).to.eql([\"'none'\"]);",
+                  "  pm.expect(directive(\"frame-ancestors\")).to.eql([\"'none'\"]);",
+                  "  pm.expect(csp).to.not.include(\"unsafe-eval\");",
+                  "  pm.expect(headerNonce).to.match(/^[0-9a-f]{32}$/);",
+                  "});",
+                  "pm.test(\"the page carries the same nonce and no placeholder\", () => {",
+                  "  const html = pm.response.text();",
+                  "  pm.expect(html).to.not.include(\"__CSP_NONCE__\");",
+                  "  pm.expect(html).to.match(new RegExp('ngcspnonce=\"' + headerNonce + '\"', \"i\"));",
+                  "  pm.expect(html, \"no inline event handlers (critical-CSS onload)\").to.not.match(/\\son[a-z]+=/i);",
+                  "});",
+                  "pm.test(\"hardening headers\", () => {",
+                  "  pm.expect(pm.response.headers.get(\"X-Content-Type-Options\")).to.eql(\"nosniff\");",
+                  "  pm.expect(pm.response.headers.get(\"X-Frame-Options\")).to.eql(\"DENY\");",
+                  "  pm.expect(pm.response.headers.get(\"Referrer-Policy\")).to.eql(\"strict-origin-when-cross-origin\");",
+                  "  pm.expect(pm.response.headers.get(\"Cross-Origin-Opener-Policy\")).to.eql(\"same-origin\");",
+                  "  pm.expect(pm.response.headers.get(\"Permissions-Policy\")).to.include(\"camera=()\").and.include(\"geolocation=()\");",
+                  "});",
+                  "pm.test(\"the shell is never cached (its nonce is single-use)\", () =>",
+                  "  pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\"));",
+                  "",
+                  "pm.test(\"nonce differs per response\", () => pm.expect(headerNonce).to.not.eql(pm.collectionVariables.get(\"cspNonce\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "HSTS when TLS is terminated in front of nginx",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Forwarded-Proto",
+                "value": "https"
+              }
+            ],
+            "url": "{{baseUrlWeb}}/",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Strict-Transport-Security for a year\", () =>",
+                  "  pm.expect(pm.response.headers.get(\"Strict-Transport-Security\")).to.eql(\"max-age=31536000; includeSubDomains\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Static assets carry the headers too",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrlWeb}}/favicon.svg",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"nosniff and CSP on assets\", () => {",
+                  "  pm.expect(pm.response.headers.get(\"X-Content-Type-Options\")).to.eql(\"nosniff\");",
+                  "  pm.expect(pm.response.headers.get(\"Content-Security-Policy\")).to.include(\"script-src 'self'\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "/internal stays unreachable from the browser side",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrlWeb}}/internal/inventory/stock/x",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Media",
+      "description": "PLAN.md 8.1 — pre-signed uploads straight to Garage through nginx, validation and EXIF stripping on confirm, signed imgproxy renditions, ownership checks.",
+      "item": [
+        {
+          "name": "Upload ticket without a token → 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlMedia}}/api/media/uploads",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"REVIEW\",\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A buyer cannot upload listing photos → 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlMedia}}/api/media/uploads",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{buyerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"LISTING\",\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SVG is refused up front → 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlMedia}}/api/media/uploads",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{buyerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"REVIEW\",\n  \"contentType\": \"image/svg+xml\",\n  \"sizeBytes\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"names the accepted types\", () => pm.expect(pm.response.json().message).to.include(\"JPEG, PNG and WebP\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Over 8 MB is refused up front → 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlMedia}}/api/media/uploads",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{buyerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"REVIEW\",\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 8388609\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown purpose → 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlMedia}}/api/media/uploads",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{buyerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"SELFIE\",\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ticket for a phone photo (EXIF GPS, rotated)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlMedia}}/api/media/uploads",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{buyerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"REVIEW\",\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 5853\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"a pre-signed PUT on the page origin, bound to type and size\", () => {",
+                  "  pm.expect(body.method).to.eql(\"PUT\");",
+                  "  pm.expect(body.headers[\"Content-Type\"]).to.eql(\"image/jpeg\");",
+                  "  pm.expect(body.uploadUrl).to.include(\"/wovely-media/incoming/\" + body.id).and.include(\"X-Amz-Signature=\");",
+                  "  pm.expect(body.uploadUrl).to.match(/[?&]X-Amz-SignedHeaders=[^&]*content-length/);",
+                  "  pm.expect(new Date(body.confirmBy) > new Date(body.urlExpiresAt)).to.be.true;",
+                  "});",
+                  "pm.collectionVariables.set(\"photoId\", body.id);",
+                  "pm.collectionVariables.set(\"photoUploadUrl\", body.uploadUrl);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Confirm before uploading → 409",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrlMedia}}/api/media/{{photoId}}/confirm",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{buyerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Upload with another Content-Type → 403 from the store (signed)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "image/png"
+              }
+            ],
+            "url": "{{photoUploadUrl}}",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": "postman/fixtures/photo-gps.jpg"
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Browser PUTs the photo straight to the store (via nginx)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "image/jpeg"
+              }
+            ],
+            "url": "{{photoUploadUrl}}",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": "postman/fixtures/photo-gps.jpg"
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Someone else cannot confirm it → 403 (IDOR)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrlMedia}}/api/media/{{photoId}}/confirm",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{newUserToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Owner confirms → READY, upright, renditions",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrlMedia}}/api/media/{{photoId}}/confirm",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{buyerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"validated and re-encoded\", () => {",
+                  "  pm.expect(body.status).to.eql(\"READY\");",
+                  "  pm.expect(body.contentType).to.eql(\"image/jpeg\");",
+                  "});",
+                  "pm.test(\"EXIF orientation applied: 640×480 stored as 480×640\", () => {",
+                  "  pm.expect(body.width).to.eql(480);",
+                  "  pm.expect(body.height).to.eql(640);",
+                  "});",
+                  "pm.test(\"signed same-origin renditions\", () => {",
+                  "  pm.expect(Object.keys(body.urls)).to.have.members([\"thumb\", \"card\", \"full\"]);",
+                  "  Object.values(body.urls).forEach(u => pm.expect(u).to.match(/^[/]img[/][A-Za-z0-9_-]{43}[/]/));",
+                  "});",
+                  "pm.collectionVariables.set(\"photoThumb\", body.urls.thumb);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Confirming again is harmless → 200",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrlMedia}}/api/media/{{photoId}}/confirm",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{buyerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"still READY\", () => pm.expect(pm.response.json().status).to.eql(\"READY\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Thumbnail through nginx → imgproxy, as WebP",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "image/webp,image/*"
+              }
+            ],
+            "url": "{{baseUrlWeb}}{{photoThumb}}",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"WebP negotiated from Accept\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.eql(\"image/webp\"));",
+                  "pm.test(\"no trace of the GPS position\", () => pm.expect(pm.response.text()).to.not.include(\"GPS-SECRET\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Thumbnail with a tampered size → 403",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrlWeb}}{{photoThumb}}",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.request.url = pm.variables.replaceIn(pm.request.url.toString()).replace(\"rs:fill:320:320\", \"rs:fill:3200:3200\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "The store cannot be read through nginx → 403",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrlWeb}}/wovely-media/incoming/{{photoId}}",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A ready review photo is public",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrlMedia}}/api/media/{{photoId}}",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"READY with renditions\", () => pm.expect(pm.response.json().urls.card).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Media API is routed by the gateway",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrlGateway}}/api/media/{{photoId}}",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"exactly one X-Correlation-Id\", () => {",
+                  "  const ids = pm.response.headers.all().filter(h => h.key.toLowerCase() === \"x-correlation-id\");",
+                  "  pm.expect(ids).to.have.lengthOf(1);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "/internal/media is blocked at the gateway",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlGateway}}/internal/media/attach",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ownerId\": \"x\",\n  \"purpose\": \"LISTING\",\n  \"ids\": [\n    \"{{photoId}}\"\n  ],\n  \"attachedTo\": \"listing:x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is one of [403, 404]\", () => pm.expect(pm.response.code).to.be.oneOf([403, 404]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ticket for an SVG disguised as PNG",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlMedia}}/api/media/uploads",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{buyerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"REVIEW\",\n  \"contentType\": \"image/png\",\n  \"sizeBytes\": 143\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"a pre-signed PUT on the page origin, bound to type and size\", () => {",
+                  "  pm.expect(body.method).to.eql(\"PUT\");",
+                  "  pm.expect(body.headers[\"Content-Type\"]).to.eql(\"image/png\");",
+                  "  pm.expect(body.uploadUrl).to.include(\"/wovely-media/incoming/\" + body.id).and.include(\"X-Amz-Signature=\");",
+                  "  pm.expect(body.uploadUrl).to.match(/[?&]X-Amz-SignedHeaders=[^&]*content-length/);",
+                  "  pm.expect(new Date(body.confirmBy) > new Date(body.urlExpiresAt)).to.be.true;",
+                  "});",
+                  "pm.collectionVariables.set(\"svgId\", body.id);",
+                  "pm.collectionVariables.set(\"svgUploadUrl\", body.uploadUrl);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "The store accepts the bytes (it can't tell)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "image/png"
+              }
+            ],
+            "url": "{{svgUploadUrl}}",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": "postman/fixtures/script.svg"
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Confirm sniffs the content → 422, upload deleted",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrlMedia}}/api/media/{{svgId}}/confirm",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{buyerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"explains why\", () => pm.expect(pm.response.json().message).to.eql(\"Only JPEG, PNG and WebP images are accepted\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "The rejected upload stays rejected → 409",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrlMedia}}/api/media/{{svgId}}/confirm",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{buyerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Someone else cannot delete the photo → 403",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrlMedia}}/api/media/{{photoId}}",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{newUserToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Owner deletes the photo → 204",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrlMedia}}/api/media/{{photoId}}",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{buyerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Deleted media is gone for everyone else → 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrlMedia}}/api/media/{{photoId}}",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "…and its renditions are gone too",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrlWeb}}{{photoThumb}}",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Workshop photo: ticket",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlMedia}}/api/media/uploads",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{sellerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"AVATAR\",\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 5853\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"a pre-signed PUT on the page origin, bound to type and size\", () => {",
+                  "  pm.expect(body.method).to.eql(\"PUT\");",
+                  "  pm.expect(body.headers[\"Content-Type\"]).to.eql(\"image/jpeg\");",
+                  "  pm.expect(body.uploadUrl).to.include(\"/wovely-media/incoming/\" + body.id).and.include(\"X-Amz-Signature=\");",
+                  "  pm.expect(body.uploadUrl).to.match(/[?&]X-Amz-SignedHeaders=[^&]*content-length/);",
+                  "  pm.expect(new Date(body.confirmBy) > new Date(body.urlExpiresAt)).to.be.true;",
+                  "});",
+                  "pm.collectionVariables.set(\"workshopPhotoId\", body.id);",
+                  "pm.collectionVariables.set(\"workshopPhotoUploadUrl\", body.uploadUrl);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Workshop photo: upload",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "image/jpeg"
+              }
+            ],
+            "url": "{{workshopPhotoUploadUrl}}",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": "postman/fixtures/photo-gps.jpg"
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Workshop photo: confirm",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrlMedia}}/api/media/{{workshopPhotoId}}/confirm",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{sellerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"READY\", () => pm.expect(pm.response.json().status).to.eql(\"READY\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "The old workshopImageUrl field is refused → 400 (PLAN 7.2)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlCore}}/api/user/profile/{{sellerId}}",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{sellerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"workshopImageUrl\": \"https://images.unsplash.com/photo-1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Someone else can't use the maker's workshop photo → 403",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlCore}}/api/user/profile/{{newUserId}}",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{newUserToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"workshopImage\": {\n    \"mediaId\": \"{{workshopPhotoId}}\",\n    \"alt\": \"Not mine\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Maker sets the workshop photo",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlCore}}/api/user/profile/{{sellerId}}",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{sellerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"workshopImage\": {\n    \"mediaId\": \"{{workshopPhotoId}}\",\n    \"alt\": \"Looms by the workshop window\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "The public maker profile shows it",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrlCore}}/api/public/users/seller/{{sellerId}}",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"workshop photo with description and renditions\", () => {",
+                  "  pm.expect(body.workshopImage.alt).to.eql(\"Looms by the workshop window\");",
+                  "  pm.expect(body.workshopImageUrl).to.eql(body.workshopImage.urls.card);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "Products",
       "description": "Catalog, categories, seller product management and admin listing moderation.",
       "item": [
@@ -1465,6 +3132,378 @@
           ]
         },
         {
+          "name": "Seller's listing photo: ticket",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlMedia}}/api/media/uploads",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{sellerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"LISTING\",\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 5853\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"a pre-signed PUT on the page origin, bound to type and size\", () => {",
+                  "  pm.expect(body.method).to.eql(\"PUT\");",
+                  "  pm.expect(body.headers[\"Content-Type\"]).to.eql(\"image/jpeg\");",
+                  "  pm.expect(body.uploadUrl).to.include(\"/wovely-media/incoming/\" + body.id).and.include(\"X-Amz-Signature=\");",
+                  "  pm.expect(body.uploadUrl).to.match(/[?&]X-Amz-SignedHeaders=[^&]*content-length/);",
+                  "  pm.expect(new Date(body.confirmBy) > new Date(body.urlExpiresAt)).to.be.true;",
+                  "});",
+                  "pm.collectionVariables.set(\"listingPhotoId\", body.id);",
+                  "pm.collectionVariables.set(\"listingPhotoUploadUrl\", body.uploadUrl);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Seller's listing photo: upload",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "image/jpeg"
+              }
+            ],
+            "url": "{{listingPhotoUploadUrl}}",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": "postman/fixtures/photo-gps.jpg"
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Seller's listing photo: confirm",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrlMedia}}/api/media/{{listingPhotoId}}/confirm",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{sellerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"READY\", () => pm.expect(pm.response.json().status).to.eql(\"READY\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Another maker's photo: ticket",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlMedia}}/api/media/uploads",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{makerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"LISTING\",\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 5853\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"a pre-signed PUT on the page origin, bound to type and size\", () => {",
+                  "  pm.expect(body.method).to.eql(\"PUT\");",
+                  "  pm.expect(body.headers[\"Content-Type\"]).to.eql(\"image/jpeg\");",
+                  "  pm.expect(body.uploadUrl).to.include(\"/wovely-media/incoming/\" + body.id).and.include(\"X-Amz-Signature=\");",
+                  "  pm.expect(body.uploadUrl).to.match(/[?&]X-Amz-SignedHeaders=[^&]*content-length/);",
+                  "  pm.expect(new Date(body.confirmBy) > new Date(body.urlExpiresAt)).to.be.true;",
+                  "});",
+                  "pm.collectionVariables.set(\"makerPhotoId\", body.id);",
+                  "pm.collectionVariables.set(\"makerPhotoUploadUrl\", body.uploadUrl);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Another maker's photo: upload",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "image/jpeg"
+              }
+            ],
+            "url": "{{makerPhotoUploadUrl}}",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": "postman/fixtures/photo-gps.jpg"
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Another maker's photo: confirm",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrlMedia}}/api/media/{{makerPhotoId}}/confirm",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{makerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"READY\", () => pm.expect(pm.response.json().status).to.eql(\"READY\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Writing imageUrl is refused → 400 (PLAN 7.2)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlProducts}}/api/products",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{sellerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA\",\n  \"price\": 1,\n  \"imageUrl\": \"https://images.unsplash.com/photo-1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"explains the new way\", () => pm.expect(pm.response.json().message).to.include(\"imageUrl is read-only\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A photo without a description → 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlProducts}}/api/products",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{sellerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA\",\n  \"price\": 1,\n  \"images\": [\n    {\n      \"mediaId\": \"{{listingPhotoId}}\",\n      \"alt\": \" \"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Someone else's photo → 403, no listing (PLAN 7.2 IDOR)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlProducts}}/api/products",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{sellerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA stolen photo\",\n  \"price\": 1,\n  \"images\": [\n    {\n      \"mediaId\": \"{{makerPhotoId}}\",\n      \"alt\": \"Not mine\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"media's reason\", () => pm.expect(pm.response.json().message).to.include(\"belongs to someone else\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Seller creates product",
           "request": {
             "method": "POST",
@@ -1488,7 +3527,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"QA Woven Basket\",\n  \"description\": \"Hand-woven willow basket (Postman test).\",\n  \"price\": 42.5,\n  \"sellerId\": \"{{sellerId}}\",\n  \"imageUrl\": \"https://images.unsplash.com/photo-1519710164239-da123dc03ef4\",\n  \"category\": \"{{rootCategoryName}}\",\n  \"categoryPath\": \"{{rootCategoryName}}\",\n  \"materials\": [\n    \"willow\"\n  ],\n  \"city\": \"Sibiu\",\n  \"region\": \"Sibiu\",\n  \"co2EmissionScore\": \"Low\",\n  \"shippingMethod\": \"Carbon Neutral Courier\",\n  \"isHandmade\": true,\n  \"stockQuantity\": 5,\n  \"lowStockThreshold\": 2\n}",
+              "raw": "{\n  \"name\": \"QA Woven Basket\",\n  \"description\": \"Hand-woven willow basket (Postman test).\",\n  \"price\": 42.5,\n  \"sellerId\": \"{{sellerId}}\",\n  \"images\": [\n    {\n      \"mediaId\": \"{{listingPhotoId}}\",\n      \"alt\": \"Willow basket on a linen cloth\"\n    }\n  ],\n  \"category\": \"{{rootCategoryName}}\",\n  \"categoryPath\": \"{{rootCategoryName}}\",\n  \"materials\": [\n    \"willow\"\n  ],\n  \"city\": \"Sibiu\",\n  \"region\": \"Sibiu\",\n  \"co2EmissionScore\": \"Low\",\n  \"shippingMethod\": \"Carbon Neutral Courier\",\n  \"isHandmade\": true,\n  \"stockQuantity\": 5,\n  \"lowStockThreshold\": 2\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1512,8 +3551,288 @@
                   "  pm.expect(body.priceCents).to.eql(4250);",
                   "  pm.expect(body.price).to.eql(42.5);",
                   "});",
+                  "pm.test(\"the photo is attached with its description; imageUrl is the cover (PLAN 7.2)\", () => {",
+                  "  pm.expect(body.images).to.have.lengthOf(1);",
+                  "  pm.expect(body.images[0].mediaId).to.eql(pm.collectionVariables.get(\"listingPhotoId\"));",
+                  "  pm.expect(body.images[0].alt).to.eql(\"Willow basket on a linen cloth\");",
+                  "  pm.expect(body.images[0].urls.card).to.match(/^[/]img[/]/);",
+                  "  pm.expect(body.imageUrl).to.eql(body.images[0].urls.card);",
+                  "});",
                   "pm.collectionVariables.set(\"productId\", body.id);",
                   "pm.collectionVariables.set(\"productPrice\", body.price);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A photo in use can't be deleted by its owner → 409",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrlMedia}}/api/media/{{listingPhotoId}}",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{sellerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Replacement photo: ticket",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlMedia}}/api/media/uploads",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{sellerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"LISTING\",\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 5853\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"a pre-signed PUT on the page origin, bound to type and size\", () => {",
+                  "  pm.expect(body.method).to.eql(\"PUT\");",
+                  "  pm.expect(body.headers[\"Content-Type\"]).to.eql(\"image/jpeg\");",
+                  "  pm.expect(body.uploadUrl).to.include(\"/wovely-media/incoming/\" + body.id).and.include(\"X-Amz-Signature=\");",
+                  "  pm.expect(body.uploadUrl).to.match(/[?&]X-Amz-SignedHeaders=[^&]*content-length/);",
+                  "  pm.expect(new Date(body.confirmBy) > new Date(body.urlExpiresAt)).to.be.true;",
+                  "});",
+                  "pm.collectionVariables.set(\"newPhotoId\", body.id);",
+                  "pm.collectionVariables.set(\"newPhotoUploadUrl\", body.uploadUrl);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Replacement photo: upload",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "image/jpeg"
+              }
+            ],
+            "url": "{{newPhotoUploadUrl}}",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": "postman/fixtures/photo-gps.jpg"
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Replacement photo: confirm",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrlMedia}}/api/media/{{newPhotoId}}/confirm",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{sellerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"READY\", () => pm.expect(pm.response.json().status).to.eql(\"READY\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Seller replaces the photo; the new one is the cover",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlProducts}}/api/products/seller/{{sellerId}}/product/{{productId}}",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{sellerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"images\": [\n    {\n      \"mediaId\": \"{{newPhotoId}}\",\n      \"alt\": \"The basket handle, close up\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"only the new photo\", () => {",
+                  "  pm.expect(body.images.map(i => i.mediaId)).to.eql([pm.collectionVariables.get(\"newPhotoId\")]);",
+                  "  pm.expect(body.imageUrl).to.eql(body.images[0].urls.card);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "The replaced photo was deleted",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrlMedia}}/api/media/{{listingPhotoId}}",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{sellerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"DELETED\", () => pm.expect(pm.response.json().status).to.eql(\"DELETED\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "The same photo listed twice → 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlProducts}}/api/products/seller/{{sellerId}}/product/{{productId}}",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{sellerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"images\": [\n    {\n      \"mediaId\": \"{{newPhotoId}}\",\n      \"alt\": \"a\"\n    },\n    {\n      \"mediaId\": \"{{newPhotoId}}\",\n      \"alt\": \"b\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));"
                 ]
               }
             }
@@ -2039,7 +4358,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"QA Woven Basket\",\n  \"description\": \"Updated description.\",\n  \"price\": 45.0,\n  \"imageUrl\": \"https://images.unsplash.com/photo-1519710164239-da123dc03ef4\",\n  \"category\": \"{{rootCategoryName}}\",\n  \"categoryPath\": \"{{rootCategoryName}}\",\n  \"city\": \"Sibiu\",\n  \"region\": \"Sibiu\",\n  \"co2EmissionScore\": \"Low\",\n  \"shippingMethod\": \"Carbon Neutral Courier\",\n  \"isHandmade\": true,\n  \"lowStockThreshold\": 2\n}",
+              "raw": "{\n  \"name\": \"QA Woven Basket\",\n  \"description\": \"Updated description.\",\n  \"price\": 45.0,\n  \"category\": \"{{rootCategoryName}}\",\n  \"categoryPath\": \"{{rootCategoryName}}\",\n  \"city\": \"Sibiu\",\n  \"region\": \"Sibiu\",\n  \"co2EmissionScore\": \"Low\",\n  \"shippingMethod\": \"Carbon Neutral Courier\",\n  \"isHandmade\": true,\n  \"lowStockThreshold\": 2\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2058,6 +4377,7 @@
                   "pm.test(\"price updated\", () => pm.expect(body.price).to.eql(45));",
                   "pm.test(\"stock unchanged\", () => pm.expect(body.stockQuantity).to.eql(10));",
                   "pm.test(\"new description sends the listing back for review\", () => pm.expect(body.status).to.eql(\"PENDING\"));",
+                  "pm.test(\"photos left out of the edit are kept (PLAN 7.2)\", () => pm.expect(body.images).to.have.lengthOf(1));",
                   "pm.test(\"fields not sent are kept (materials)\", () => pm.expect(body.materials).to.eql([\"willow\"]));",
                   "pm.collectionVariables.set(\"productPrice\", body.price);"
                 ]
@@ -2353,7 +4673,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"QA Woven Basket\",\n  \"description\": \"Updated description.\",\n  \"price\": 45.0,\n  \"imageUrl\": \"https://images.unsplash.com/photo-1519710164239-da123dc03ef4\",\n  \"category\": \"{{rootCategoryName}}\",\n  \"categoryPath\": \"{{rootCategoryName}}\",\n  \"city\": \"Sibiu\",\n  \"region\": \"Sibiu\",\n  \"co2EmissionScore\": \"High\",\n  \"shippingMethod\": \"Express\",\n  \"localPickup\": true,\n  \"deliveryEmission\": \"STANDARD\",\n  \"isHandmade\": true,\n  \"lowStockThreshold\": 2\n}",
+              "raw": "{\n  \"name\": \"QA Woven Basket\",\n  \"description\": \"Updated description.\",\n  \"price\": 45.0,\n  \"category\": \"{{rootCategoryName}}\",\n  \"categoryPath\": \"{{rootCategoryName}}\",\n  \"city\": \"Sibiu\",\n  \"region\": \"Sibiu\",\n  \"co2EmissionScore\": \"High\",\n  \"shippingMethod\": \"Express\",\n  \"localPickup\": true,\n  \"deliveryEmission\": \"STANDARD\",\n  \"isHandmade\": true,\n  \"lowStockThreshold\": 2\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6027,7 +8347,17 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
-                  "pm.collectionVariables.set(\"refreshC\", pm.response.json().refreshToken);"
+                  "",
+                  "const setCookies = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value);",
+                  "const setCookie = name => setCookies.find(v => v.startsWith(name + \"=\"));",
+                  "const cookieValue = name => { const c = setCookie(name); return c === undefined ? undefined : c.split(\";\")[0].slice(name.length + 1); };",
+                  "",
+                  "pm.test(\"rotated session cookies are set\", () => {",
+                  "  pm.expect(cookieValue(\"wovely_refresh\")).to.be.a(\"string\").and.not.empty;",
+                  "  pm.expect(cookieValue(\"XSRF-TOKEN\")).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "pm.collectionVariables.set(\"refreshC\", cookieValue(\"wovely_refresh\"));",
+                  "pm.collectionVariables.set(\"csrfC\", cookieValue(\"XSRF-TOKEN\"));"
                 ]
               }
             }
@@ -6125,23 +8455,18 @@
             "method": "POST",
             "header": [
               {
-                "key": "Content-Type",
-                "value": "application/json"
+                "key": "Cookie",
+                "value": "wovely_refresh={{refreshC}}"
+              },
+              {
+                "key": "X-XSRF-TOKEN",
+                "value": "{{csrfC}}"
               }
             ],
             "url": "{{baseUrlCore}}/api/auth/refresh",
             "description": "",
             "auth": {
               "type": "noauth"
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refreshToken\": \"{{refreshC}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "event": [
@@ -7407,7 +9732,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"rating\": 4,\n  \"photoUrls\": [\n    \"https://x.test/p.jpg\",\n    \"https://x.test/p.jpg\",\n    \"https://x.test/p.jpg\",\n    \"https://x.test/p.jpg\",\n    \"https://x.test/p.jpg\",\n    \"https://x.test/p.jpg\",\n    \"https://x.test/p.jpg\"\n  ]\n}",
+              "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"rating\": 4,\n  \"photos\": [\n    {\n      \"mediaId\": \"m\",\n      \"alt\": \"a\"\n    },\n    {\n      \"mediaId\": \"m\",\n      \"alt\": \"a\"\n    },\n    {\n      \"mediaId\": \"m\",\n      \"alt\": \"a\"\n    },\n    {\n      \"mediaId\": \"m\",\n      \"alt\": \"a\"\n    },\n    {\n      \"mediaId\": \"m\",\n      \"alt\": \"a\"\n    },\n    {\n      \"mediaId\": \"m\",\n      \"alt\": \"a\"\n    },\n    {\n      \"mediaId\": \"m\",\n      \"alt\": \"a\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7422,6 +9747,169 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Review with photo URLs → 400 (PLAN 7.2)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlProducts}}/api/reviews",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{buyerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"rating\": 4,\n  \"photoUrls\": [\n    \"https://x.test/p.jpg\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Buyer's review photo: ticket",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrlMedia}}/api/media/uploads",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{buyerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"REVIEW\",\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 5853\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"a pre-signed PUT on the page origin, bound to type and size\", () => {",
+                  "  pm.expect(body.method).to.eql(\"PUT\");",
+                  "  pm.expect(body.headers[\"Content-Type\"]).to.eql(\"image/jpeg\");",
+                  "  pm.expect(body.uploadUrl).to.include(\"/wovely-media/incoming/\" + body.id).and.include(\"X-Amz-Signature=\");",
+                  "  pm.expect(body.uploadUrl).to.match(/[?&]X-Amz-SignedHeaders=[^&]*content-length/);",
+                  "  pm.expect(new Date(body.confirmBy) > new Date(body.urlExpiresAt)).to.be.true;",
+                  "});",
+                  "pm.collectionVariables.set(\"reviewPhotoId\", body.id);",
+                  "pm.collectionVariables.set(\"reviewPhotoUploadUrl\", body.uploadUrl);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Buyer's review photo: upload",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "image/jpeg"
+              }
+            ],
+            "url": "{{reviewPhotoUploadUrl}}",
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": "postman/fixtures/photo-gps.jpg"
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Buyer's review photo: confirm",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrlMedia}}/api/media/{{reviewPhotoId}}/confirm",
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{buyerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"READY\", () => pm.expect(pm.response.json().status).to.eql(\"READY\"));"
                 ]
               }
             }
@@ -7482,7 +9970,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"userId\": \"{{sellerId}}\",\n  \"username\": \"Impostor\",\n  \"rating\": 5,\n  \"comment\": \"Beautiful craftsmanship.\",\n  \"photoUrls\": []\n}",
+              "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"userId\": \"{{sellerId}}\",\n  \"username\": \"Impostor\",\n  \"rating\": 5,\n  \"comment\": \"Beautiful craftsmanship.\",\n  \"photos\": [\n    {\n      \"mediaId\": \"{{reviewPhotoId}}\",\n      \"alt\": \"The basket in our hallway\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7498,6 +9986,11 @@
                 "exec": [
                   "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
                   "pm.test(\"rating stored\", () => pm.expect(pm.response.json().rating).to.eql(5));",
+                  "pm.test(\"the photo is attached with its renditions (PLAN 7.2)\", () => {",
+                  "  const photo = pm.response.json().photos[0];",
+                  "  pm.expect(photo.mediaId).to.eql(pm.collectionVariables.get(\"reviewPhotoId\"));",
+                  "  pm.expect(photo.urls.thumb).to.match(/^[/]img[/]/);",
+                  "});",
                   "pm.test(\"author comes from the token (PLAN 1.7)\", () => {",
                   "  pm.expect(pm.response.json().userId).to.eql(pm.collectionVariables.get(\"buyerId\"));",
                   "  pm.expect(pm.response.json().username).to.eql(\"testuser\");",
@@ -9553,6 +12046,74 @@
   ],
   "variable": [
     {
+      "key": "cspNonce",
+      "value": ""
+    },
+    {
+      "key": "makerToken",
+      "value": ""
+    },
+    {
+      "key": "listingPhotoId",
+      "value": ""
+    },
+    {
+      "key": "listingPhotoUploadUrl",
+      "value": ""
+    },
+    {
+      "key": "makerPhotoId",
+      "value": ""
+    },
+    {
+      "key": "makerPhotoUploadUrl",
+      "value": ""
+    },
+    {
+      "key": "newPhotoId",
+      "value": ""
+    },
+    {
+      "key": "newPhotoUploadUrl",
+      "value": ""
+    },
+    {
+      "key": "reviewPhotoId",
+      "value": ""
+    },
+    {
+      "key": "reviewPhotoUploadUrl",
+      "value": ""
+    },
+    {
+      "key": "workshopPhotoId",
+      "value": ""
+    },
+    {
+      "key": "workshopPhotoUploadUrl",
+      "value": ""
+    },
+    {
+      "key": "photoId",
+      "value": ""
+    },
+    {
+      "key": "photoUploadUrl",
+      "value": ""
+    },
+    {
+      "key": "photoThumb",
+      "value": ""
+    },
+    {
+      "key": "svgId",
+      "value": ""
+    },
+    {
+      "key": "svgUploadUrl",
+      "value": ""
+    },
+    {
       "key": "refreshA",
       "value": ""
     },
@@ -9562,6 +12123,26 @@
     },
     {
       "key": "refreshC",
+      "value": ""
+    },
+    {
+      "key": "refreshA2",
+      "value": ""
+    },
+    {
+      "key": "csrfA",
+      "value": ""
+    },
+    {
+      "key": "csrfB",
+      "value": ""
+    },
+    {
+      "key": "csrfC",
+      "value": ""
+    },
+    {
+      "key": "csrfA2",
       "value": ""
     },
     {
@@ -9667,6 +12248,19 @@
     {
       "key": "walletBefore",
       "value": ""
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const jar = pm.cookies.jar();",
+          "const url = pm.variables.replaceIn(pm.request.url.toString());",
+          "[\"wovely_refresh\", \"XSRF-TOKEN\"].forEach(name => jar.unset(url, name, err => err && console.warn(\"cookie jar\", err)));"
+        ]
+      }
     }
   ]
 }

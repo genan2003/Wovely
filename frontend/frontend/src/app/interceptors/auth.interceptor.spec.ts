@@ -5,21 +5,22 @@ import { Router, provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 
 import { authInterceptor } from './auth.interceptor';
-import { StorageService } from '../services/storage.service';
 import { AuthService } from '../services/auth.service';
 import { ToastService } from '../services/toast.service';
+import { clearSessionCookie, setSessionCookie } from '../../testing/session-cookie';
 
 const API = '/api/orders/buyer/b-1';
 const REFRESH = '/api/auth/refresh';
+const SIGNIN = '/api/auth/signin';
 
-describe('authInterceptor (PLAN.md 2.9)', () => {
+describe('authInterceptor (PLAN.md 2.9, 11.2)', () => {
   let http: HttpClient;
   let backend: HttpTestingController;
-  let storage: StorageService;
+  let auth: AuthService;
   let router: Router;
 
   beforeEach(() => {
-    sessionStorage.clear();
+    clearSessionCookie();
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(withInterceptors([authInterceptor])),
@@ -29,16 +30,19 @@ describe('authInterceptor (PLAN.md 2.9)', () => {
     });
     http = TestBed.inject(HttpClient);
     backend = TestBed.inject(HttpTestingController);
-    storage = TestBed.inject(StorageService);
+    auth = TestBed.inject(AuthService);
     router = TestBed.inject(Router);
     vi.spyOn(router, 'navigate').mockResolvedValue(true);
-    storage.saveToken('old-access');
-    storage.saveRefreshToken('refresh-1');
-    storage.saveUser({ id: 'b-1', username: 'testuser', email: 't@w.ro', roles: ['ROLE_USER'], accessToken: 'old-access' });
-    TestBed.inject(AuthService).user.set(storage.getUser());
+    // signed in: the access token in memory, the server's cookies in the browser
+    auth.login('testuser', 'pw').subscribe();
+    backend.expectOne(SIGNIN).flush({ id: 'b-1', username: 'testuser', email: 't@w.ro', roles: ['ROLE_USER'], accessToken: 'old-access' });
+    setSessionCookie('csrf-1');
   });
 
-  afterEach(() => backend.verify());
+  afterEach(() => {
+    backend.verify();
+    clearSessionCookie();
+  });
 
   it('adds the bearer token', () => {
     http.get(API).subscribe();
@@ -47,23 +51,24 @@ describe('authInterceptor (PLAN.md 2.9)', () => {
     req.flush([]);
   });
 
-  it('refreshes once on 401 and retries with the new token', () => {
+  it('refreshes once on 401 from the cookie and retries with the new token', () => {
     let result: unknown;
     http.get(API).subscribe((r) => (result = r));
 
     backend.expectOne(API).flush(null, { status: 401, statusText: 'Unauthorized' });
     const refresh = backend.expectOne(REFRESH);
-    expect(refresh.request.body).toEqual({ refreshToken: 'refresh-1' });
-    refresh.flush({ accessToken: 'new-access', refreshToken: 'refresh-2', id: 'b-1', username: 'testuser', roles: [] });
+    expect(refresh.request.body).toBeNull();
+    expect(refresh.request.headers.get('X-XSRF-TOKEN')).toBe('csrf-1');
+    expect(refresh.request.withCredentials).toBe(true);
+    refresh.flush({ accessToken: 'new-access', id: 'b-1', username: 'testuser', email: 't@w.ro', roles: [] });
 
     const retry = backend.expectOne(API);
     expect(retry.request.headers.get('Authorization')).toBe('Bearer new-access');
     retry.flush(['ok']);
 
     expect(result).toEqual(['ok']);
-    expect(storage.getToken()).toBe('new-access');
-    expect(storage.getRefreshToken()).toBe('refresh-2');
-    expect(storage.getUser()).not.toHaveProperty('refreshToken');
+    expect(auth.accessToken()).toBe('new-access');
+    expect(auth.user()).toEqual({ id: 'b-1', username: 'testuser', email: 't@w.ro', roles: [] });
   });
 
   it('shares one refresh between concurrent 401s', () => {
@@ -73,7 +78,7 @@ describe('authInterceptor (PLAN.md 2.9)', () => {
 
     const refreshes = backend.match(REFRESH);
     expect(refreshes.length).toBe(1);
-    refreshes[0].flush({ accessToken: 'new-access', refreshToken: 'refresh-2' });
+    refreshes[0].flush({ accessToken: 'new-access', id: 'b-1', username: 'testuser', email: 't@w.ro', roles: [] });
 
     backend.match((r) => r.url.startsWith(API)).forEach((r) => {
       expect(r.request.headers.get('Authorization')).toBe('Bearer new-access');
@@ -88,30 +93,39 @@ describe('authInterceptor (PLAN.md 2.9)', () => {
     backend.expectOne(REFRESH).flush({ message: 'Invalid refresh token' }, { status: 401, statusText: 'Unauthorized' });
 
     expect(error.status).toBe(401);
-    expect(storage.getToken()).toBeNull();
-    expect(storage.getRefreshToken()).toBeNull();
+    expect(auth.accessToken()).toBeNull();
+    expect(auth.isLoggedIn()).toBe(false);
     expect(router.navigate).toHaveBeenCalledWith(['/login'], { queryParams: { returnUrl: '/' } });
   });
 
-  it('does not try to refresh without a refresh token or for auth calls', () => {
-    sessionStorage.removeItem('auth-refresh');
+  it('signs out when the server refuses the CSRF token', () => {
+    http.get(API).subscribe({ error: () => undefined });
+    backend.expectOne(API).flush(null, { status: 401, statusText: 'Unauthorized' });
+    backend.expectOne(REFRESH).flush({ message: 'CSRF token missing or invalid' }, { status: 403, statusText: 'Forbidden' });
+
+    expect(auth.isLoggedIn()).toBe(false);
+    expect(router.navigate).toHaveBeenCalledWith(['/login'], { queryParams: { returnUrl: '/' } });
+  });
+
+  it('does not try to refresh without session cookies or for auth calls', () => {
+    clearSessionCookie();
     http.get(API).subscribe({ error: () => undefined });
     backend.expectOne(API).flush(null, { status: 401, statusText: 'Unauthorized' });
     backend.expectNone(REFRESH);
 
-    storage.saveRefreshToken('refresh-1');
-    http.post('/api/auth/signin', {}).subscribe({ error: () => undefined });
-    backend.expectOne('/api/auth/signin').flush(null, { status: 401, statusText: 'Unauthorized' });
+    setSessionCookie('csrf-1');
+    http.post(SIGNIN, {}).subscribe({ error: () => undefined });
+    backend.expectOne(SIGNIN).flush(null, { status: 401, statusText: 'Unauthorized' });
     backend.expectNone(REFRESH);
   });
 
-  it('ends the session on a 401 when there is no refresh token to try (PLAN.md 5.1)', () => {
-    sessionStorage.removeItem('auth-refresh');
+  it('ends the session on a 401 when there is no refresh cookie to try (PLAN.md 5.1)', () => {
+    clearSessionCookie();
     http.get(API).subscribe({ error: () => undefined });
     backend.expectOne(API).flush(null, { status: 401, statusText: 'Unauthorized' });
 
-    expect(storage.getToken()).toBeNull();
-    expect(TestBed.inject(AuthService).isLoggedIn()).toBe(false);
+    expect(auth.accessToken()).toBeNull();
+    expect(auth.isLoggedIn()).toBe(false);
     expect(router.navigate).toHaveBeenCalledWith(['/login'], { queryParams: { returnUrl: '/' } });
     expect(TestBed.inject(ToastService).toasts().map((t) => t.message)).toEqual([
       'Your session has expired. Log in to continue.',
@@ -119,7 +133,8 @@ describe('authInterceptor (PLAN.md 2.9)', () => {
   });
 
   it('leaves anonymous 401s alone: there is no session to end', () => {
-    sessionStorage.clear();
+    auth.clearSession();
+    clearSessionCookie();
     http.get(API).subscribe({ error: () => undefined });
     backend.expectOne(API).flush(null, { status: 401, statusText: 'Unauthorized' });
 

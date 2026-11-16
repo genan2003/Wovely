@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { DecimalPipe } from '@angular/common';
+import { DecimalPipe, NgOptimizedImage } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ProductService } from '../../services/product.service';
@@ -53,6 +53,7 @@ export function emptyFilters(): CatalogFilters {
     RatingComponent,
     ImageFallbackDirective,
     DecimalPipe,
+    NgOptimizedImage,
   ],
   templateUrl: './product-list.component.html',
   styleUrl: './product-list.component.css',

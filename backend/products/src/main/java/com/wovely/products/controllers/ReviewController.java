@@ -23,6 +23,9 @@ public class ReviewController {
   @Autowired
   com.wovely.products.clients.PurchaseVerificationClient purchaseVerification;
 
+  @Autowired
+  com.wovely.common.media.MediaClient media;
+
   @GetMapping("/product/{productId}")
   public ResponseEntity<?> getProductReviews(@PathVariable String productId) {
     try {
@@ -58,14 +61,31 @@ public class ReviewController {
     if (reviewRepository.existsByProductIdAndUserId(review.productId(), caller.userId())) {
       throw ApiException.conflict("You have already reviewed this product");
     }
+    if (review.photoUrls() != null && !review.photoUrls().isEmpty()) {
+      throw ApiException.badRequest("photoUrls is no longer accepted: upload photos and send them as photos");
+    }
     Review toSave = new Review(
         review.productId(),
         caller.userId(),
         caller.username(),
         review.rating(),
-        review.comment(),
-        review.photoUrls() == null ? List.of() : List.copyOf(review.photoUrls()));
+        review.comment());
+    toSave.setId(new org.bson.types.ObjectId().toHexString());
+    List<com.wovely.products.payload.ImageRequest> photos = review.photos() == null ? List.of() : review.photos();
+    List<String> ids = photos.stream().map(p -> p.mediaId().trim()).toList();
+    String target = "review:" + toSave.getId();
+    // the caller's own REVIEW uploads only; all or nothing (IDOR guard, PLAN.md 7.2)
+    Map<String, com.wovely.common.events.MediaRef> refs = new HashMap<>();
+    media.attach(caller.userId(), "REVIEW", ids, target).forEach(ref -> refs.put(ref.id(), ref));
+    toSave.setPhotos(photos.stream()
+        .map(p -> com.wovely.products.models.ListingImage.of(refs.get(p.mediaId().trim()), p.alt().trim()))
+        .toList());
     toSave.setVerifiedPurchase(purchaseVerification.hasReceived(caller.userId(), review.productId()));
-    return new ResponseEntity<>(reviewRepository.save(toSave), HttpStatus.CREATED);
+    try {
+      return new ResponseEntity<>(reviewRepository.save(toSave), HttpStatus.CREATED);
+    } catch (RuntimeException e) {
+      media.release(ids, target);
+      throw e;
+    }
   }
 }

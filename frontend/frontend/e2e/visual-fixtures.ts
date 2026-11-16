@@ -1,7 +1,16 @@
 import { deliveryOptions } from './fixtures';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { Page } from '@playwright/test';
+import { fulfillAuth, restoreSession } from './session';
 
 /** Realistic catalog used by the accessibility and screen-review specs. */
+/** Renditions as the media service signs them; mockShop answers /img/ with a real image (PLAN.md 7.2). */
+export const photo = (id: string, alt: string) => ({
+  mediaId: id, alt, width: 800, height: 600,
+  urls: { thumb: `/img/t/${id}`, card: `/img/c/${id}`, full: `/img/f/${id}` },
+});
+
 export const catalog = [
   ['p-1', 'Woven willow basket', 42.5, 'ZERO', 'Sibiu'],
   ['p-2', 'Indigo linen table runner', 118, 'LOW', 'Cluj-Napoca'],
@@ -12,7 +21,11 @@ export const catalog = [
 ].map(([id, name, price, deliveryEmission, city]) => ({
   id, name, price, deliveryEmission, city,
   description: 'Made in small batches in the maker’s own workshop. Each one differs slightly from the last.',
-  sellerId: 's-1', sellerName: 'Ana Pop', imageUrl: '', category: 'Home', categoryPath: 'Home', region: city,
+  sellerId: 's-1', sellerName: 'Ana Pop', category: 'Home', categoryPath: 'Home', region: city,
+  images: id === 'p-1'
+    ? [photo('m-p1a', 'Woven willow basket on a linen cloth'), photo('m-p1b', 'The basket handle, close up')]
+    : [photo(`m-${id}`, `${name}, front`)],
+  imageUrl: `/img/c/m-${id === 'p-1' ? 'p1a' : id}`,
   co2EmissionScore: 'Low', shippingMethod: 'Bicycle', isHandmade: true, stockQuantity: 5, lowStockThreshold: 2,
   status: 'APPROVED', localPickup: deliveryEmission === 'ZERO',
 }));
@@ -43,12 +56,31 @@ const roles: Record<Exclude<Persona, 'guest'>, string[]> = {
   buyer: ['ROLE_USER'], seller: ['ROLE_USER', 'ROLE_SELLER'], admin: ['ROLE_ADMIN'],
 };
 
+/** Every main screen with the persona that sees it; shared by the AXE, phone-width and CSP specs. */
+export const mainScreens: [string, string, Persona][] = [
+  ['catalog', '/products', 'guest'],
+  ['product', '/products/p-1', 'guest'],
+  ['login', '/login', 'guest'],
+  ['register', '/register', 'guest'],
+  ['cart', '/cart', 'buyer'],
+  ['orders', '/cart?tab=shipped', 'buyer'],
+  ['history', '/cart?tab=history', 'buyer'],
+  ['settings', '/settings', 'buyer'],
+  ['messages', '/messages', 'buyer'],
+  ['maker', '/seller-profile/s-1', 'guest'],
+  ['inventory', '/seller/inventory', 'seller'],
+  ['seller orders', '/seller/orders', 'seller'],
+  ['record a sale', '/seller/manual-order', 'seller'],
+  ['review an order', '/review-order/o-2', 'buyer'],
+  ['admin approvals', '/admin', 'admin'],
+  ['admin users', '/admin?tab=users', 'admin'],
+  ['admin orders', '/admin?tab=orders', 'admin'],
+];
+
 export async function signIn(page: Page, persona: Persona): Promise<void> {
   if (persona === 'guest') return;
-  await page.addInitScript(([id, list]) => {
-    sessionStorage.setItem('auth-user', JSON.stringify({ id, username: id, email: `${id}@wovely.test`, roles: list, accessToken: 'e2e' }));
-    sessionStorage.setItem('auth-token', 'e2e');
-  }, [persona === 'seller' ? 's-1' : `${persona}-1`, roles[persona]] as const);
+  const id = persona === 'seller' ? 's-1' : `${persona}-1`;
+  await restoreSession(page, { id, username: id, roles: roles[persona], accessToken: 'e2e' });
 }
 
 /** Answers every API call with demo data; the catch-all is an empty list. */
@@ -81,11 +113,21 @@ export async function mockShop(page: Page): Promise<void> {
     [/^\/api\/chat\/unread\//, [conversation]],
   ];
   await page.route(/\/api\//, (route) => {
+    const auth = fulfillAuth(page, route);
+    if (auth) return auth;
     const path = new URL(route.request().url()).pathname;
     const match = routes.find(([pattern]) => pattern.test(path));
     return route.fulfill({ json: match ? match[1] : [] });
   });
   await page.routeWebSocket(/\/ws/, () => undefined);
+  await mockRenditions(page);
+}
+
+const RENDITION = readFileSync(join(__dirname, '..', 'public', 'placeholder-product.svg'));
+
+/** imgproxy isn't behind `ng serve`: every /img/ rendition is answered with a real image. */
+export async function mockRenditions(page: Page): Promise<void> {
+  await page.route(/\/img\//, (route) => route.fulfill({ body: RENDITION, contentType: 'image/svg+xml' }));
 }
 
 export async function seedCart(page: Page, userId: string): Promise<void> {

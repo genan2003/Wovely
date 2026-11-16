@@ -17,6 +17,10 @@ import jakarta.validation.constraints.Size;
  * (id, status, delivery emission, stock version) are not part of the request.
  *
  * <p>{@code sellerId} is only honoured when an admin creates a listing on a seller's behalf.
+ *
+ * <p>{@code images} (PLAN.md 7.2): the full, ordered list of photos — the first is the cover. They must be media the
+ * caller uploaded for {@code LISTING}. {@code imageUrl} is read-only now (the cover's URL in responses); sending
+ * one is a 400, so an old client can't think it set a picture.
  */
 public record ListingRequest(
         @Size(max = 200) String name,
@@ -25,6 +29,7 @@ public record ListingRequest(
         @PositiveOrZero @jakarta.validation.constraints.Digits(integer = 7, fraction = 2) java.math.BigDecimal price,
         String sellerId,
         @Size(max = 2048) String imageUrl,
+        @Size(max = 8, message = "at most 8 photos") List<@jakarta.validation.Valid ImageRequest> images,
         @Size(max = 120) String category,
         @Size(max = 500) String categoryPath,
         @Size(max = 20) List<@NotBlank @Size(max = 80) String> materials,

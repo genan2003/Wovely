@@ -1,0 +1,62 @@
+@startuml media-upload
+!include ../_theme.puml
+title Media upload: pre-signed PUT, confirm, signed renditions
+
+' Derived from: backend/media MediaController, MediaService, ImageSanitizer, ObjectStore, ImgproxyUrls,
+' MediaEventRelay; frontend/frontend/nginx.conf (/wovely-media/, /img/); ADR 0006
+autonumber
+actor "Buyer" as U
+participant "Browser\n(SPA)" as Web
+participant "nginx" as Nginx
+participant "MediaService\n(via gateway)" as Media
+database "MongoDB\nmedia" as DB
+participant "Garage\nwovely-media" as S3
+participant "imgproxy" as Img
+queue "RabbitMQ\nwovely.media" as MQ
+
+U -> Web : picks a photo (5.7 kB JPEG)
+Web -> Media ++ : POST /api/media/uploads\n{purpose: REVIEW, contentType: image/jpeg, sizeBytes: 5739}
+Media -> Media : purpose allowed for role? type JPEG/PNG/WebP?\n≤ 8 MB? < 20 unfinished uploads?
+Media -> DB : insert {status: PENDING, ownerId, uploadExpiresAt: +1 h}
+Media -> Media : pre-sign PUT incoming/<id> for the page origin\nsigned: host, Content-Type, **Content-Length**
+Media --> Web -- : 201 {id, uploadUrl, headers, urlExpiresAt +15 min, confirmBy +1 h}
+
+Web -> Nginx : PUT /wovely-media/incoming/<id>?X-Amz-…\nContent-Type: image/jpeg (5739 bytes)
+Nginx -> S3 ++ : same request (Host kept, PUT only, ≤ 8 MB)
+alt signature valid (same size and type)
+  S3 --> Web -- : 200
+else other size / type / expired
+  S3 --> Web : 403 SignatureDoesNotMatch — nothing stored
+end
+
+Web -> Media ++ : POST /api/media/<id>/confirm
+Media -> DB : load; owner? (else 403) PENDING and not expired? (else 409)
+Media -> S3 : HEAD + GET incoming/<id>
+Media -> Media : ImageSanitizer: magic bytes → header dimensions →\ndecode → apply EXIF orientation → re-encode from pixels
+alt not an acceptable image (SVG, HTML, polyglot-only, bomb, broken)
+  Media -> DB : PENDING → REJECTED (reason)
+  Media -> S3 : DELETE incoming/<id>
+  Media --> Web : 422 {message}
+else clean image
+  Media -> S3 : PUT media/<id>.jpg (no EXIF/GPS, no payload)
+  Media -> DB : findAndModify {status: PENDING} → READY,\nwidth, height, sha256, **outboxPending: true**
+  Media -> S3 : DELETE incoming/<id>
+  Media --> Web -- : 200 {status: READY, urls: {thumb, card, full}}
+end
+
+Web -> Nginx : GET /img/<sig>/rs:fill:320:320/g:sm/<s3 source>\nAccept: image/avif,image/webp
+Nginx -> Img ++ : proxy
+Img -> Img : verify HMAC (key, salt); source within s3://wovely-media/media/?
+Img -> S3 : GET media/<id>.jpg
+Img --> Web -- : 200 image/avif (320×320)
+
+... asynchronously ...
+Media -> DB : MediaEventRelay: find outboxPending
+Media -> MQ : MediaReady (message id <id>:ready), wait for confirm
+Media -> DB : outboxPending = false
+
+note over Media, S3
+  Never confirmed: MediaService#expireStaleUploads (every 5 min) marks PENDING older than 1 h
+  EXPIRED and deletes incoming/<id>. Backstop: bucket lifecycle rule deletes incoming/ after 1 day.
+end note
+@enduml

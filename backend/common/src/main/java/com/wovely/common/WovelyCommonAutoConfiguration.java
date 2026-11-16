@@ -13,7 +13,8 @@ import com.wovely.common.web.InternalHttpClientConfig;
 
 /** Loaded automatically by every service that depends on wovely-common (PLAN.md 4.3). */
 @AutoConfiguration
-@Import({ GlobalExceptionHandler.class, CorsConfig.class, InternalHttpClientConfig.class, com.wovely.common.web.OpenApiConfig.class })
+@Import({ GlobalExceptionHandler.class, CorsConfig.class, InternalHttpClientConfig.class, com.wovely.common.web.OpenApiConfig.class,
+        com.wovely.common.media.MediaClientConfig.class })
 public class WovelyCommonAutoConfiguration {
 
     @Bean

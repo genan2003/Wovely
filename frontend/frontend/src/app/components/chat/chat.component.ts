@@ -13,7 +13,7 @@ import { FormsModule } from '@angular/forms';
 import { ChatService } from '../../services/chat.service';
 import { RealtimeService } from '../../services/realtime.service';
 import { Subscription } from 'rxjs';
-import { StorageService } from '../../services/storage.service';
+import { AuthService } from '../../services/auth.service';
 import { ChatMessage } from '../../models/chat.model';
 import { Product } from '../../models/product.model';
 import { ImageFallbackDirective } from '../../directives/image-fallback.directive';
@@ -32,9 +32,9 @@ export class ChatComponent implements OnInit, OnDestroy {
   readonly closeChat = output<void>();
 
   private chatService = inject(ChatService);
-  private storageService = inject(StorageService);
+  private auth = inject(AuthService);
 
-  public currentUser = this.storageService.getUser()!;
+  public currentUser = this.auth.user()!;
   public messages = signal<ChatMessage[]>([]);
   public newMessage = signal('');
   private realtime = inject(RealtimeService);
@@ -74,7 +74,7 @@ export class ChatComponent implements OnInit, OnDestroy {
       receiverId: this.receiverId(),
       content: this.newMessage(),
       productId: this.product()?.id,
-      productThumbnail: this.product()?.imageUrl,
+      productThumbnail: this.product()?.imageUrl ?? undefined,
     };
 
     this.chatService.sendMessage(msg).subscribe((savedMsg) => {

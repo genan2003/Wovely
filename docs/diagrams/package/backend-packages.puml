@@ -9,11 +9,20 @@ package "wovely-common\ncom.wovely.common" as Common {
   rectangle "error" as CErr
   rectangle "security" as CSec
   rectangle "web" as CWeb
-  rectangle "events" as CEvt
+  rectangle "events\n(StockChanged, MediaReady, MediaRef)" as CEvt
   rectangle "money\n(Money, MoneyMigration)" as CMoney
 }
 
 rectangle "gateway\ncom.wovely.gateway" as Gateway
+
+package "media\ncom.wovely.media" as Media {
+  rectangle "controllers" as MC
+  rectangle "services\n(MediaService, ImageSanitizer,\nImgproxyUrls)" as MS
+  rectangle "storage\n(ObjectStore, S3Config)" as MSt
+  rectangle "events\n(MediaEventRelay)" as MEv
+  rectangle "repository" as MRp
+  rectangle "models, payload" as MM
+}
 
 package "wovely (core)\ncom.wovely.wovely" as Core {
   rectangle "controllers" as WC
@@ -62,6 +71,12 @@ IStock --> IM
 Core ..> Common
 Products ..> Common
 Inventory ..> Common
+Media ..> Common
+MC --> MS
+MS --> MSt
+MS --> MRp
+MEv --> MM
+MRp --> MM
 
 note bottom of Gateway
   Reactive, so it does not use wovely-common.

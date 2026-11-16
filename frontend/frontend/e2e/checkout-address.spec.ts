@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { restoreSession } from './session';
 import { mockBackend, sampleProducts } from './fixtures';
 
 /** Checkout sends the chosen address-book entry instead of a hardcoded address. */
@@ -9,9 +10,8 @@ test('buyer picks a saved address at checkout', async ({ page }) => {
     { id: 'studio', label: 'Studio', recipientName: 'Ana Pop', street: 'Bd. Unirii 10', city: 'Cluj-Napoca',
       postalCode: '400000', country: 'Romania', default: false },
   ];
+  await restoreSession(page, { id: 'buyer-1', username: 'testuser', roles: ['ROLE_USER'] });
   await page.addInitScript(([product]) => {
-    sessionStorage.setItem('auth-user', JSON.stringify({ id: 'buyer-1', username: 'testuser', roles: ['ROLE_USER'] }));
-    sessionStorage.setItem('auth-token', 'e2e-token');
     localStorage.setItem('wovely_cart', JSON.stringify([{ ...product, quantity: 1 }]));
   }, [sampleProducts[0]]);
 
@@ -39,9 +39,8 @@ test('buyer picks a saved address at checkout', async ({ page }) => {
 });
 
 test('checkout is blocked until an address exists', async ({ page }) => {
+  await restoreSession(page, { id: 'buyer-1', username: 'testuser', roles: ['ROLE_USER'] });
   await page.addInitScript(([product]) => {
-    sessionStorage.setItem('auth-user', JSON.stringify({ id: 'buyer-1', username: 'testuser', roles: ['ROLE_USER'] }));
-    sessionStorage.setItem('auth-token', 'e2e-token');
     localStorage.setItem('wovely_cart', JSON.stringify([{ ...product, quantity: 1 }]));
   }, [sampleProducts[0]]);
   await mockBackend(page, { '^/api/user/addresses$': [], '^/api/wallet$': { balanceCents: 10000, balance: 100, currency: 'RON' } });
@@ -54,9 +53,8 @@ test('checkout is blocked until an address exists', async ({ page }) => {
 
 /** PLAN.md 3.7 — the wallet must cover the items before checkout is possible. */
 test('checkout is blocked when the wallet balance is too low', async ({ page }) => {
+  await restoreSession(page, { id: 'buyer-1', username: 'testuser', roles: ['ROLE_USER'] });
   await page.addInitScript(([product]) => {
-    sessionStorage.setItem('auth-user', JSON.stringify({ id: 'buyer-1', username: 'testuser', roles: ['ROLE_USER'] }));
-    sessionStorage.setItem('auth-token', 'e2e-token');
     localStorage.setItem('wovely_cart', JSON.stringify([{ ...product, quantity: 1 }]));
   }, [sampleProducts[0]]);
   await mockBackend(page, {
@@ -73,9 +71,8 @@ test('checkout is blocked when the wallet balance is too low', async ({ page }) 
 
 /** PLAN.md 3.7 — delivery is charged: the server's price, shown before paying, sent with the order. */
 test('the chosen delivery is added to the total and sent with the order', async ({ page }) => {
+  await restoreSession(page, { id: 'buyer-1', username: 'testuser', roles: ['ROLE_USER'] });
   await page.addInitScript(([product]) => {
-    sessionStorage.setItem('auth-user', JSON.stringify({ id: 'buyer-1', username: 'testuser', roles: ['ROLE_USER'] }));
-    sessionStorage.setItem('auth-token', 'e2e-token');
     localStorage.setItem('wovely_cart', JSON.stringify([{ ...product, quantity: 1 }]));
   }, [sampleProducts[0]]);
   let orderBody: Record<string, unknown> | undefined;
@@ -103,9 +100,8 @@ test('the chosen delivery is added to the total and sent with the order', async 
 });
 
 test('checkout pauses when delivery prices cannot be loaded', async ({ page }) => {
+  await restoreSession(page, { id: 'buyer-1', username: 'testuser', roles: ['ROLE_USER'] });
   await page.addInitScript(([product]) => {
-    sessionStorage.setItem('auth-user', JSON.stringify({ id: 'buyer-1', username: 'testuser', roles: ['ROLE_USER'] }));
-    sessionStorage.setItem('auth-token', 'e2e-token');
     localStorage.setItem('wovely_cart', JSON.stringify([{ ...product, quantity: 1 }]));
   }, [sampleProducts[0]]);
   await mockBackend(page, {

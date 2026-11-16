@@ -9,15 +9,25 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
+
+import jakarta.servlet.http.Cookie;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import com.wovely.common.error.ApiException;
 import com.wovely.wovely.models.ERole;
 import com.wovely.wovely.models.Role;
 import com.wovely.wovely.models.User;
@@ -25,10 +35,12 @@ import com.wovely.wovely.repository.RoleRepository;
 import com.wovely.wovely.support.SecuredWebMvcTest;
 import com.wovely.wovely.support.TestTokens;
 import com.wovely.wovely.models.EAccountStatus;
+import com.wovely.wovely.security.AuthCookies;
 import com.wovely.wovely.services.RefreshTokenService;
 
-/** PLAN.md 1.1 — public signup must never grant ROLE_ADMIN. */
+/** PLAN.md 1.1 — public signup must never grant ROLE_ADMIN; 2.9 / 11.2 — refresh tokens in cookies. */
 @WebMvcTest(AuthController.class)
+@Import(AuthCookies.class)
 class AuthControllerTest extends SecuredWebMvcTest {
 
     @MockitoBean
@@ -108,42 +120,127 @@ class AuthControllerTest extends SecuredWebMvcTest {
             .andExpect(status().isBadRequest());
     }
 
-    // ---------------------------------------------------------------- refresh tokens (PLAN.md 2.9)
+    // ------------------------------------------------- refresh tokens (PLAN.md 2.9) in cookies (PLAN.md 11.2)
 
-    @Test
-    void refreshReturnsNewAccessAndRotatedRefreshToken() throws Exception {
-        when(refreshTokenService.rotate("old-refresh"))
-            .thenReturn(Optional.of(new RefreshTokenService.Rotation(TestTokens.BUYER_ID, "new-refresh")));
-        mvc.perform(post("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"old-refresh\"}"))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.accessToken").isNotEmpty())
-            .andExpect(jsonPath("$.refreshToken").value("new-refresh"))
-            .andExpect(jsonPath("$.username").value("testuser"))
-            .andExpect(jsonPath("$.expiresInMs").value(3600000));
+    private static final RefreshTokenService.Session OLD = new RefreshTokenService.Session("old-refresh", "old-csrf");
+    private static final RefreshTokenService.Session NEW = new RefreshTokenService.Session("new-refresh", "new-csrf");
+
+    private static MockHttpServletRequestBuilder refresh() {
+        return post("/api/auth/refresh").cookie(new Cookie(AuthCookies.REFRESH, OLD.refreshToken()))
+            .header(AuthCookies.CSRF_HEADER, OLD.csrfToken());
+    }
+
+    private static List<String> setCookies(MvcResult result) {
+        return result.getResponse().getHeaders(HttpHeaders.SET_COOKIE);
+    }
+
+    private static String setCookie(MvcResult result, String name) {
+        return setCookies(result).stream().filter(c -> c.startsWith(name + "=")).findFirst()
+            .orElseThrow(() -> new AssertionError("no Set-Cookie for " + name + " in " + setCookies(result)));
     }
 
     @Test
-    void refreshWithUnknownTokenIsUnauthorized() throws Exception {
-        when(refreshTokenService.rotate(any())).thenReturn(Optional.empty());
-        mvc.perform(post("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"nope\"}"))
+    void signinSetsAnHttpOnlyRefreshCookieAndAReadableCsrfCookieButNoTokenInTheBody() throws Exception {
+        users.get("testuser").setPassword(new BCryptPasswordEncoder().encode("secret123"));
+        when(refreshTokenService.issue(TestTokens.BUYER_ID)).thenReturn(NEW);
+        when(refreshTokenService.validity()).thenReturn(Duration.ofDays(7));
+
+        MvcResult result = mvc.perform(post("/api/auth/signin").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"testuser\",\"password\":\"secret123\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.accessToken").isNotEmpty())
+            .andExpect(jsonPath("$.refreshToken").doesNotExist())
+            .andReturn();
+
+        assertThat(setCookie(result, AuthCookies.REFRESH))
+            .startsWith("wovely_refresh=new-refresh;")
+            .contains("Path=/api/auth", "Max-Age=604800", "HttpOnly", "Secure", "SameSite=Strict");
+        assertThat(setCookie(result, AuthCookies.CSRF))
+            .startsWith("XSRF-TOKEN=new-csrf;")
+            .contains("Path=/;", "Max-Age=604800", "Secure", "SameSite=Strict")
+            .doesNotContain("HttpOnly");
+        assertThat(result.getResponse().getContentAsString()).doesNotContain("new-refresh", "new-csrf");
+    }
+
+    @Test
+    void refreshReadsTheCookieAndCsrfHeaderAndRotatesBothCookies() throws Exception {
+        when(refreshTokenService.rotate("old-refresh", "old-csrf"))
+            .thenReturn(Optional.of(new RefreshTokenService.Rotation(TestTokens.BUYER_ID, NEW)));
+        when(refreshTokenService.validity()).thenReturn(Duration.ofDays(7));
+
+        MvcResult result = mvc.perform(refresh())
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.accessToken").isNotEmpty())
+            .andExpect(jsonPath("$.refreshToken").doesNotExist())
+            .andExpect(jsonPath("$.username").value("testuser"))
+            .andExpect(jsonPath("$.expiresInMs").value(3600000))
+            .andReturn();
+
+        assertThat(setCookie(result, AuthCookies.REFRESH)).startsWith("wovely_refresh=new-refresh;").contains("HttpOnly");
+        assertThat(setCookie(result, AuthCookies.CSRF)).startsWith("XSRF-TOKEN=new-csrf;");
+    }
+
+    @Test
+    void aRefreshTokenInTheBodyIsIgnored() throws Exception {
+        mvc.perform(post("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refreshToken\":\"old-refresh\"}"))
             .andExpect(status().isUnauthorized());
+        verify(refreshTokenService).rotate(null, null);
+    }
+
+    @Test
+    void refreshWithoutTheCsrfHeaderIsForbiddenAndKeepsTheCookies() throws Exception {
+        when(refreshTokenService.rotate("old-refresh", null))
+            .thenThrow(ApiException.forbidden("CSRF token missing or invalid"));
+
+        MvcResult result = mvc.perform(post("/api/auth/refresh").cookie(new Cookie(AuthCookies.REFRESH, "old-refresh")))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.message").value("CSRF token missing or invalid"))
+            .andReturn();
+        assertThat(setCookies(result)).isEmpty();
+    }
+
+    @Test
+    void refreshWithUnknownTokenIsUnauthorizedAndClearsTheCookies() throws Exception {
+        when(refreshTokenService.rotate(any(), any())).thenReturn(Optional.empty());
+
+        MvcResult result = mvc.perform(refresh()).andExpect(status().isUnauthorized()).andReturn();
+
+        assertThat(setCookie(result, AuthCookies.REFRESH)).startsWith("wovely_refresh=;").contains("Max-Age=0");
+        assertThat(setCookie(result, AuthCookies.CSRF)).startsWith("XSRF-TOKEN=;").contains("Max-Age=0");
     }
 
     @Test
     void bannedUserCannotRefreshAndIsSignedOutEverywhere() throws Exception {
         users.get("testuser").setAccountStatus(EAccountStatus.BANNED);
-        when(refreshTokenService.rotate("old-refresh"))
-            .thenReturn(Optional.of(new RefreshTokenService.Rotation(TestTokens.BUYER_ID, "new-refresh")));
-        mvc.perform(post("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"old-refresh\"}"))
-            .andExpect(status().isUnauthorized());
+        when(refreshTokenService.rotate("old-refresh", "old-csrf"))
+            .thenReturn(Optional.of(new RefreshTokenService.Rotation(TestTokens.BUYER_ID, NEW)));
+
+        MvcResult result = mvc.perform(refresh()).andExpect(status().isUnauthorized()).andReturn();
+
         verify(refreshTokenService).revokeAll(TestTokens.BUYER_ID);
+        assertThat(setCookie(result, AuthCookies.REFRESH)).contains("Max-Age=0");
         users.get("testuser").setAccountStatus(EAccountStatus.ACTIVE);
     }
 
     @Test
-    void signoutRevokesRefreshToken() throws Exception {
-        mvc.perform(post("/api/auth/signout").contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"r\"}"))
-            .andExpect(status().isOk());
-        verify(refreshTokenService).revoke("r");
+    void signoutRevokesTheCookieSessionAndClearsBothCookies() throws Exception {
+        MvcResult result = mvc.perform(post("/api/auth/signout").cookie(new Cookie(AuthCookies.REFRESH, "r"))
+                .header(AuthCookies.CSRF_HEADER, "c"))
+            .andExpect(status().isOk())
+            .andReturn();
+        verify(refreshTokenService).revoke("r", "c");
+        assertThat(setCookie(result, AuthCookies.REFRESH)).contains("Max-Age=0", "Path=/api/auth");
+        assertThat(setCookie(result, AuthCookies.CSRF)).contains("Max-Age=0", "Path=/");
+    }
+
+    @Test
+    void forgedSignoutWithoutCsrfIsForbiddenAndKeepsTheCookies() throws Exception {
+        org.mockito.Mockito.doThrow(ApiException.forbidden("CSRF token missing or invalid"))
+            .when(refreshTokenService).revoke("r", null);
+        MvcResult result = mvc.perform(post("/api/auth/signout").cookie(new Cookie(AuthCookies.REFRESH, "r")))
+            .andExpect(status().isForbidden())
+            .andReturn();
+        assertThat(setCookies(result)).isEmpty();
     }
 }

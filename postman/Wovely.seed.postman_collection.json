@@ -45,9 +45,22 @@
               "  pm.expect(body.id).to.be.a(\"string\").and.not.empty;",
               "  pm.expect(body.roles).to.be.an(\"array\").that.is.not.empty;",
               "});",
-              "pm.test(\"returns a refresh token and short TTL (PLAN 2.9)\", () => {",
-              "  pm.expect(body.refreshToken).to.be.a(\"string\").and.not.empty;",
-              "  pm.expect(body.expiresInMs).to.be.at.most(3600000);",
+              "pm.test(\"short-lived access token (PLAN 2.9)\", () => pm.expect(body.expiresInMs).to.be.at.most(3600000));",
+              "",
+              "const setCookies = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value);",
+              "const setCookie = name => setCookies.find(v => v.startsWith(name + \"=\"));",
+              "const cookieValue = name => { const c = setCookie(name); return c === undefined ? undefined : c.split(\";\")[0].slice(name.length + 1); };",
+              "",
+              "pm.test(\"refresh token only as an HttpOnly cookie, never in the body (PLAN 11.2)\", () => {",
+              "  pm.expect(body).to.not.have.property(\"refreshToken\");",
+              "  const refresh = setCookie(\"wovely_refresh\");",
+              "  pm.expect(refresh, \"wovely_refresh cookie\").to.be.a(\"string\");",
+              "  [\"HttpOnly\", \"Secure\", \"SameSite=Strict\", \"Path=/api/auth\"].forEach(flag => pm.expect(refresh).to.include(flag));",
+              "});",
+              "pm.test(\"readable CSRF cookie for the double submit (PLAN 11.2)\", () => {",
+              "  const csrf = setCookie(\"XSRF-TOKEN\");",
+              "  pm.expect(csrf, \"XSRF-TOKEN cookie\").to.be.a(\"string\").and.not.include(\"HttpOnly\");",
+              "  [\"Secure\", \"SameSite=Strict\", \"Path=/;\"].forEach(flag => pm.expect(csrf).to.include(flag));",
               "});",
               "pm.collectionVariables.set(\"sellerToken\", body.accessToken);",
               "pm.collectionVariables.set(\"sellerId\", body.id);"
@@ -95,9 +108,22 @@
               "  pm.expect(body.id).to.be.a(\"string\").and.not.empty;",
               "  pm.expect(body.roles).to.be.an(\"array\").that.is.not.empty;",
               "});",
-              "pm.test(\"returns a refresh token and short TTL (PLAN 2.9)\", () => {",
-              "  pm.expect(body.refreshToken).to.be.a(\"string\").and.not.empty;",
-              "  pm.expect(body.expiresInMs).to.be.at.most(3600000);",
+              "pm.test(\"short-lived access token (PLAN 2.9)\", () => pm.expect(body.expiresInMs).to.be.at.most(3600000));",
+              "",
+              "const setCookies = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value);",
+              "const setCookie = name => setCookies.find(v => v.startsWith(name + \"=\"));",
+              "const cookieValue = name => { const c = setCookie(name); return c === undefined ? undefined : c.split(\";\")[0].slice(name.length + 1); };",
+              "",
+              "pm.test(\"refresh token only as an HttpOnly cookie, never in the body (PLAN 11.2)\", () => {",
+              "  pm.expect(body).to.not.have.property(\"refreshToken\");",
+              "  const refresh = setCookie(\"wovely_refresh\");",
+              "  pm.expect(refresh, \"wovely_refresh cookie\").to.be.a(\"string\");",
+              "  [\"HttpOnly\", \"Secure\", \"SameSite=Strict\", \"Path=/api/auth\"].forEach(flag => pm.expect(refresh).to.include(flag));",
+              "});",
+              "pm.test(\"readable CSRF cookie for the double submit (PLAN 11.2)\", () => {",
+              "  const csrf = setCookie(\"XSRF-TOKEN\");",
+              "  pm.expect(csrf, \"XSRF-TOKEN cookie\").to.be.a(\"string\").and.not.include(\"HttpOnly\");",
+              "  [\"Secure\", \"SameSite=Strict\", \"Path=/;\"].forEach(flag => pm.expect(csrf).to.include(flag));",
               "});",
               "pm.collectionVariables.set(\"adminToken\", body.accessToken);",
               "pm.collectionVariables.set(\"adminId\", body.id);"
@@ -145,12 +171,144 @@
               "  pm.expect(body.id).to.be.a(\"string\").and.not.empty;",
               "  pm.expect(body.roles).to.be.an(\"array\").that.is.not.empty;",
               "});",
-              "pm.test(\"returns a refresh token and short TTL (PLAN 2.9)\", () => {",
-              "  pm.expect(body.refreshToken).to.be.a(\"string\").and.not.empty;",
-              "  pm.expect(body.expiresInMs).to.be.at.most(3600000);",
+              "pm.test(\"short-lived access token (PLAN 2.9)\", () => pm.expect(body.expiresInMs).to.be.at.most(3600000));",
+              "",
+              "const setCookies = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value);",
+              "const setCookie = name => setCookies.find(v => v.startsWith(name + \"=\"));",
+              "const cookieValue = name => { const c = setCookie(name); return c === undefined ? undefined : c.split(\";\")[0].slice(name.length + 1); };",
+              "",
+              "pm.test(\"refresh token only as an HttpOnly cookie, never in the body (PLAN 11.2)\", () => {",
+              "  pm.expect(body).to.not.have.property(\"refreshToken\");",
+              "  const refresh = setCookie(\"wovely_refresh\");",
+              "  pm.expect(refresh, \"wovely_refresh cookie\").to.be.a(\"string\");",
+              "  [\"HttpOnly\", \"Secure\", \"SameSite=Strict\", \"Path=/api/auth\"].forEach(flag => pm.expect(refresh).to.include(flag));",
+              "});",
+              "pm.test(\"readable CSRF cookie for the double submit (PLAN 11.2)\", () => {",
+              "  const csrf = setCookie(\"XSRF-TOKEN\");",
+              "  pm.expect(csrf, \"XSRF-TOKEN cookie\").to.be.a(\"string\").and.not.include(\"HttpOnly\");",
+              "  [\"Secure\", \"SameSite=Strict\", \"Path=/;\"].forEach(flag => pm.expect(csrf).to.include(flag));",
               "});",
               "pm.collectionVariables.set(\"buyerToken\", body.accessToken);",
               "pm.collectionVariables.set(\"buyerId\", body.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Photo 1: ticket",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrlMedia}}/api/media/uploads",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{sellerToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"purpose\": \"LISTING\",\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 116283\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+              "const body = pm.response.json();",
+              "pm.test(\"a pre-signed PUT on the page origin, bound to type and size\", () => {",
+              "  pm.expect(body.method).to.eql(\"PUT\");",
+              "  pm.expect(body.headers[\"Content-Type\"]).to.eql(\"image/jpeg\");",
+              "  pm.expect(body.uploadUrl).to.include(\"/wovely-media/incoming/\" + body.id).and.include(\"X-Amz-Signature=\");",
+              "  pm.expect(body.uploadUrl).to.match(/[?&]X-Amz-SignedHeaders=[^&]*content-length/);",
+              "  pm.expect(new Date(body.confirmBy) > new Date(body.urlExpiresAt)).to.be.true;",
+              "});",
+              "pm.collectionVariables.set(\"seedPhoto1Id\", body.id);",
+              "pm.collectionVariables.set(\"seedPhoto1UploadUrl\", body.uploadUrl);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Photo 1: upload",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "image/jpeg"
+          }
+        ],
+        "url": "{{seedPhoto1UploadUrl}}",
+        "description": "",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "file",
+          "file": {
+            "src": "postman/fixtures/seed-mug.jpg"
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Photo 1: confirm",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{baseUrlMedia}}/api/media/{{seedPhoto1Id}}/confirm",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{sellerToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"READY\", () => pm.expect(pm.response.json().status).to.eql(\"READY\"));"
             ]
           }
         }
@@ -180,7 +338,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"name\": \"Handcrafted Ceramic Mug\",\n  \"description\": \"Solar-powered kiln fired mug.\",\n  \"price\": 24.5,\n  \"imageUrl\": \"https://images.unsplash.com/photo-1614806687036-71d37803e7d6\",\n  \"category\": \"Home & Living\",\n  \"categoryPath\": \"Home & Living > Ceramics\",\n  \"city\": \"Cluj-Napoca\",\n  \"region\": \"Transylvania\",\n  \"co2EmissionScore\": \"Low\",\n  \"shippingMethod\": \"Carbon Neutral Courier\",\n  \"stockQuantity\": 15,\n  \"sellerId\": \"{{sellerId}}\",\n  \"isHandmade\": true,\n  \"lowStockThreshold\": 5\n}",
+          "raw": "{\n  \"name\": \"Handcrafted Ceramic Mug\",\n  \"description\": \"Solar-powered kiln fired mug.\",\n  \"price\": 24.5,\n  \"category\": \"Home & Living\",\n  \"categoryPath\": \"Home & Living > Ceramics\",\n  \"city\": \"Cluj-Napoca\",\n  \"region\": \"Transylvania\",\n  \"co2EmissionScore\": \"Low\",\n  \"shippingMethod\": \"Carbon Neutral Courier\",\n  \"stockQuantity\": 15,\n  \"sellerId\": \"{{sellerId}}\",\n  \"isHandmade\": true,\n  \"lowStockThreshold\": 5,\n  \"images\": [\n    {\n      \"mediaId\": \"{{seedPhoto1Id}}\",\n      \"alt\": \"Indigo mug with a madder glaze\"\n    }\n  ]\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -246,6 +404,125 @@
       ]
     },
     {
+      "name": "Photo 2: ticket",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrlMedia}}/api/media/uploads",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{sellerToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"purpose\": \"LISTING\",\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 120450\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+              "const body = pm.response.json();",
+              "pm.test(\"a pre-signed PUT on the page origin, bound to type and size\", () => {",
+              "  pm.expect(body.method).to.eql(\"PUT\");",
+              "  pm.expect(body.headers[\"Content-Type\"]).to.eql(\"image/jpeg\");",
+              "  pm.expect(body.uploadUrl).to.include(\"/wovely-media/incoming/\" + body.id).and.include(\"X-Amz-Signature=\");",
+              "  pm.expect(body.uploadUrl).to.match(/[?&]X-Amz-SignedHeaders=[^&]*content-length/);",
+              "  pm.expect(new Date(body.confirmBy) > new Date(body.urlExpiresAt)).to.be.true;",
+              "});",
+              "pm.collectionVariables.set(\"seedPhoto2Id\", body.id);",
+              "pm.collectionVariables.set(\"seedPhoto2UploadUrl\", body.uploadUrl);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Photo 2: upload",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "image/jpeg"
+          }
+        ],
+        "url": "{{seedPhoto2UploadUrl}}",
+        "description": "",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "file",
+          "file": {
+            "src": "postman/fixtures/seed-basket.jpg"
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Photo 2: confirm",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{baseUrlMedia}}/api/media/{{seedPhoto2Id}}/confirm",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{sellerToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"READY\", () => pm.expect(pm.response.json().status).to.eql(\"READY\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "Create product 2: Woven Easter Basket",
       "request": {
         "method": "POST",
@@ -269,7 +546,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"name\": \"Woven Easter Basket\",\n  \"description\": \"Purple hand-woven basket.\",\n  \"price\": 105.0,\n  \"imageUrl\": \"https://free-images.com/lg/2532/easter_basket_purple_basket.jpg\",\n  \"category\": \"Art & Collectibles\",\n  \"categoryPath\": \"Art & Collectibles\",\n  \"city\": \"Sibiu\",\n  \"region\": \"Sibiu\",\n  \"co2EmissionScore\": \"Low\",\n  \"shippingMethod\": \"Standard\",\n  \"stockQuantity\": 9,\n  \"sellerId\": \"{{sellerId}}\",\n  \"isHandmade\": true,\n  \"lowStockThreshold\": 5\n}",
+          "raw": "{\n  \"name\": \"Woven Easter Basket\",\n  \"description\": \"Purple hand-woven basket.\",\n  \"price\": 105.0,\n  \"category\": \"Art & Collectibles\",\n  \"categoryPath\": \"Art & Collectibles\",\n  \"city\": \"Sibiu\",\n  \"region\": \"Sibiu\",\n  \"co2EmissionScore\": \"Low\",\n  \"shippingMethod\": \"Standard\",\n  \"stockQuantity\": 9,\n  \"sellerId\": \"{{sellerId}}\",\n  \"isHandmade\": true,\n  \"lowStockThreshold\": 5,\n  \"images\": [\n    {\n      \"mediaId\": \"{{seedPhoto2Id}}\",\n      \"alt\": \"Woven basket in weld yellow\"\n    }\n  ]\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -335,6 +612,125 @@
       ]
     },
     {
+      "name": "Photo 3: ticket",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrlMedia}}/api/media/uploads",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{sellerToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"purpose\": \"LISTING\",\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 95712\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+              "const body = pm.response.json();",
+              "pm.test(\"a pre-signed PUT on the page origin, bound to type and size\", () => {",
+              "  pm.expect(body.method).to.eql(\"PUT\");",
+              "  pm.expect(body.headers[\"Content-Type\"]).to.eql(\"image/jpeg\");",
+              "  pm.expect(body.uploadUrl).to.include(\"/wovely-media/incoming/\" + body.id).and.include(\"X-Amz-Signature=\");",
+              "  pm.expect(body.uploadUrl).to.match(/[?&]X-Amz-SignedHeaders=[^&]*content-length/);",
+              "  pm.expect(new Date(body.confirmBy) > new Date(body.urlExpiresAt)).to.be.true;",
+              "});",
+              "pm.collectionVariables.set(\"seedPhoto3Id\", body.id);",
+              "pm.collectionVariables.set(\"seedPhoto3UploadUrl\", body.uploadUrl);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Photo 3: upload",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "image/jpeg"
+          }
+        ],
+        "url": "{{seedPhoto3UploadUrl}}",
+        "description": "",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "file",
+          "file": {
+            "src": "postman/fixtures/seed-vase.jpg"
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Photo 3: confirm",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{baseUrlMedia}}/api/media/{{seedPhoto3Id}}/confirm",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{sellerToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"READY\", () => pm.expect(pm.response.json().status).to.eql(\"READY\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "Create product 3: Hand-thrown Vase",
       "request": {
         "method": "POST",
@@ -358,7 +754,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"name\": \"Hand-thrown Vase\",\n  \"description\": \"Stoneware vase with natural glaze.\",\n  \"price\": 68.0,\n  \"imageUrl\": \"https://images.unsplash.com/photo-1578500494198-246f612d3b3d\",\n  \"category\": \"Home & Living\",\n  \"categoryPath\": \"Home & Living > Ceramics\",\n  \"city\": \"Bra\\u0219ov\",\n  \"region\": \"Bra\\u0219ov\",\n  \"co2EmissionScore\": \"Medium\",\n  \"shippingMethod\": \"Standard\",\n  \"stockQuantity\": 4,\n  \"sellerId\": \"{{sellerId}}\",\n  \"isHandmade\": true,\n  \"lowStockThreshold\": 5\n}",
+          "raw": "{\n  \"name\": \"Hand-thrown Vase\",\n  \"description\": \"Stoneware vase with natural glaze.\",\n  \"price\": 68.0,\n  \"category\": \"Home & Living\",\n  \"categoryPath\": \"Home & Living > Ceramics\",\n  \"city\": \"Bra\\u0219ov\",\n  \"region\": \"Bra\\u0219ov\",\n  \"co2EmissionScore\": \"Medium\",\n  \"shippingMethod\": \"Standard\",\n  \"stockQuantity\": 4,\n  \"sellerId\": \"{{sellerId}}\",\n  \"isHandmade\": true,\n  \"lowStockThreshold\": 5,\n  \"images\": [\n    {\n      \"mediaId\": \"{{seedPhoto3Id}}\",\n      \"alt\": \"Moss-green stoneware vase\"\n    }\n  ]\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -447,7 +843,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"productId\": \"{{seedProduct1}}\",\n  \"userId\": \"{{buyerId}}\",\n  \"username\": \"Alice S.\",\n  \"rating\": 5,\n  \"comment\": \"Absolutely stunning! The quality is incredible.\",\n  \"photoUrls\": []\n}",
+          "raw": "{\n  \"productId\": \"{{seedProduct1}}\",\n  \"userId\": \"{{buyerId}}\",\n  \"username\": \"Alice S.\",\n  \"rating\": 5,\n  \"comment\": \"Absolutely stunning! The quality is incredible.\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -491,7 +887,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"productId\": \"{{seedProduct2}}\",\n  \"userId\": \"{{buyerId}}\",\n  \"username\": \"Bob G.\",\n  \"rating\": 4,\n  \"comment\": \"Very durable and looks great.\",\n  \"photoUrls\": []\n}",
+          "raw": "{\n  \"productId\": \"{{seedProduct2}}\",\n  \"userId\": \"{{buyerId}}\",\n  \"username\": \"Bob G.\",\n  \"rating\": 4,\n  \"comment\": \"Very durable and looks great.\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -535,7 +931,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"productId\": \"{{seedProduct1}}\",\n  \"userId\": \"{{buyerId}}\",\n  \"username\": \"Diana M.\",\n  \"rating\": 3,\n  \"comment\": \"It's okay, but the packaging was a bit thin.\",\n  \"photoUrls\": []\n}",
+          "raw": "{\n  \"productId\": \"{{seedProduct3}}\",\n  \"userId\": \"{{buyerId}}\",\n  \"username\": \"Diana M.\",\n  \"rating\": 3,\n  \"comment\": \"It's okay, but the packaging was a bit thin.\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -558,6 +954,74 @@
   ],
   "variable": [
     {
+      "key": "cspNonce",
+      "value": ""
+    },
+    {
+      "key": "makerToken",
+      "value": ""
+    },
+    {
+      "key": "listingPhotoId",
+      "value": ""
+    },
+    {
+      "key": "listingPhotoUploadUrl",
+      "value": ""
+    },
+    {
+      "key": "makerPhotoId",
+      "value": ""
+    },
+    {
+      "key": "makerPhotoUploadUrl",
+      "value": ""
+    },
+    {
+      "key": "newPhotoId",
+      "value": ""
+    },
+    {
+      "key": "newPhotoUploadUrl",
+      "value": ""
+    },
+    {
+      "key": "reviewPhotoId",
+      "value": ""
+    },
+    {
+      "key": "reviewPhotoUploadUrl",
+      "value": ""
+    },
+    {
+      "key": "workshopPhotoId",
+      "value": ""
+    },
+    {
+      "key": "workshopPhotoUploadUrl",
+      "value": ""
+    },
+    {
+      "key": "photoId",
+      "value": ""
+    },
+    {
+      "key": "photoUploadUrl",
+      "value": ""
+    },
+    {
+      "key": "photoThumb",
+      "value": ""
+    },
+    {
+      "key": "svgId",
+      "value": ""
+    },
+    {
+      "key": "svgUploadUrl",
+      "value": ""
+    },
+    {
       "key": "refreshA",
       "value": ""
     },
@@ -567,6 +1031,26 @@
     },
     {
       "key": "refreshC",
+      "value": ""
+    },
+    {
+      "key": "refreshA2",
+      "value": ""
+    },
+    {
+      "key": "csrfA",
+      "value": ""
+    },
+    {
+      "key": "csrfB",
+      "value": ""
+    },
+    {
+      "key": "csrfC",
+      "value": ""
+    },
+    {
+      "key": "csrfA2",
       "value": ""
     },
     {
@@ -684,6 +1168,19 @@
     {
       "key": "seedProduct3",
       "value": ""
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const jar = pm.cookies.jar();",
+          "const url = pm.variables.replaceIn(pm.request.url.toString());",
+          "[\"wovely_refresh\", \"XSRF-TOKEN\"].forEach(name => jar.unset(url, name, err => err && console.warn(\"cookie jar\", err)));"
+        ]
+      }
     }
   ]
 }

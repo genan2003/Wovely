@@ -44,6 +44,50 @@
                 ],
                 "type": "object"
             },
+            "ImageRequest": {
+                "properties": {
+                    "alt": {
+                        "maxLength": 200,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "mediaId": {
+                        "maxLength": 64,
+                        "minLength": 0,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "alt",
+                    "mediaId"
+                ],
+                "type": "object"
+            },
+            "ListingImage": {
+                "properties": {
+                    "alt": {
+                        "type": "string"
+                    },
+                    "height": {
+                        "format": "int32",
+                        "type": "integer"
+                    },
+                    "mediaId": {
+                        "type": "string"
+                    },
+                    "urls": {
+                        "additionalProperties": {
+                            "type": "string"
+                        },
+                        "type": "object"
+                    },
+                    "width": {
+                        "format": "int32",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
             "ListingRequest": {
                 "properties": {
                     "category": {
@@ -75,6 +119,14 @@
                         "maxLength": 2048,
                         "minLength": 0,
                         "type": "string"
+                    },
+                    "images": {
+                        "items": {
+                            "$ref": "#/components/schemas/ImageRequest"
+                        },
+                        "maxItems": 8,
+                        "minItems": 0,
+                        "type": "array"
                     },
                     "isHandmade": {
                         "type": "boolean"
@@ -171,6 +223,12 @@
                     "imageUrl": {
                         "type": "string"
                     },
+                    "images": {
+                        "items": {
+                            "$ref": "#/components/schemas/ListingImage"
+                        },
+                        "type": "array"
+                    },
                     "latitude": {
                         "format": "double",
                         "type": "number"
@@ -246,6 +304,12 @@
                         },
                         "type": "array"
                     },
+                    "photos": {
+                        "items": {
+                            "$ref": "#/components/schemas/ListingImage"
+                        },
+                        "type": "array"
+                    },
                     "productId": {
                         "type": "string"
                     },
@@ -274,9 +338,13 @@
                     },
                     "photoUrls": {
                         "items": {
-                            "maxLength": 2048,
-                            "minLength": 0,
                             "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "photos": {
+                        "items": {
+                            "$ref": "#/components/schemas/ImageRequest"
                         },
                         "maxItems": 6,
                         "minItems": 0,

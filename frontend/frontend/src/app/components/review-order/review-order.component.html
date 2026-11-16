@@ -36,7 +36,11 @@
                             <app-star-input [label]="'Rating for ' + ir.productName" [hideLabel]="true"
                                             [value]="ir.rating" (valueChange)="setItemRating(idx, $event)" />
                         </div>
-                        <textarea class="form-control rounded-4 p-3" rows="3" [(ngModel)]="ir.comment" placeholder="Your experience with this item..."></textarea>
+                        <textarea class="form-control rounded-4 p-3" rows="3" [(ngModel)]="ir.comment" placeholder="Your experience with this item..."
+                                  [attr.aria-label]="'Your review of ' + ir.productName"></textarea>
+                        <app-photo-uploader class="mt-3" purpose="REVIEW" [max]="6" [label]="'Photos of ' + ir.productName + ' (optional)'"
+                                            [images]="ir.photos" (imagesChange)="setPhotos(idx, $event)"
+                                            (busyChange)="setUploading(ir.productId, $event)" [showErrors]="triedPosting()" />
                     </div>
                 }
 
@@ -44,7 +48,10 @@
                     @if (!allRated()) {
                         <p class="text-muted small mb-2" id="rate-hint">Rate the seller and every item to post your review.</p>
                     }
-                    <button class="btn btn-dark post-btn px-5 py-2" [disabled]="submitting() || !allRated()"
+                    @if (photosBusy()) {
+                        <p class="text-muted small mb-2" role="status">Waiting for your photos to finish uploading.</p>
+                    }
+                    <button class="btn btn-dark post-btn px-5 py-2" [disabled]="submitting() || !allRated() || photosBusy()"
                             [attr.aria-describedby]="allRated() ? null : 'rate-hint'" (click)="postReviews()">
                         {{ submitting() ? 'Posting...' : 'Post review' }}
                     </button>

@@ -3,9 +3,9 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { vi } from 'vitest';
 
 import { SellerOrdersComponent } from './seller-orders.component';
-import { StorageService } from '../../services/storage.service';
+import { AuthService } from '../../services/auth.service';
 import { provideTestDefaults } from '../../../testing/test-providers';
-import { anOrder } from '../../../testing/fixtures';
+import { anAuthUser, anOrder } from '../../../testing/fixtures';
 import { Order, OrderStatus } from '../../models/order.model';
 import { DialogService } from '../../services/dialog.service';
 
@@ -18,8 +18,9 @@ describe('SellerOrdersComponent', () => {
   function setup(orders: unknown[]) {
     TestBed.configureTestingModule({
       imports: [SellerOrdersComponent],
-      providers: [...provideTestDefaults(), { provide: StorageService, useValue: { getUser: () => ({ id: 'seller-1' }) } }],
+      providers: provideTestDefaults(),
     });
+    TestBed.inject(AuthService).user.set(anAuthUser({ id: 'seller-1', roles: ['ROLE_SELLER'] }));
     http = TestBed.inject(HttpTestingController);
     const fixture = TestBed.createComponent(SellerOrdersComponent);
     fixture.detectChanges();
@@ -74,6 +75,21 @@ describe('SellerOrdersComponent', () => {
     expect(doc.querySelector('img')).toBeNull();
     expect(doc.querySelector('pre')?.textContent).toContain('<img src=x');
     expect(print).toHaveBeenCalled();
+  });
+
+  it('styles the print window without a <style> element, which the inherited CSP would block (PLAN.md 11.3)', () => {
+    const fixture = setup([order()]);
+    const doc = document.implementation.createHTMLDocument('print');
+    vi.spyOn(window, 'open').mockReturnValue({ document: doc, print: vi.fn() } as unknown as Window);
+    document.documentElement.style.setProperty('--wv-line-strong', 'rgb(1, 2, 3)');
+
+    fixture.componentInstance.viewLabel({ ecoShippingLabel: 'WVL-1' });
+    fixture.componentInstance.printLabel();
+
+    expect(doc.querySelector('style')).toBeNull();
+    expect(doc.body.style.fontFamily).toBe('monospace');
+    expect(doc.querySelector('pre')?.style.border).toBe('2px dashed rgb(1, 2, 3)');
+    document.documentElement.style.removeProperty('--wv-line-strong');
   });
 
   it('follows the server on editing and lets sellers cancel until shipping (README: edit locks beyond Processing)', () => {

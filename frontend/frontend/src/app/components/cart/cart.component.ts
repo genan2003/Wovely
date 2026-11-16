@@ -4,7 +4,7 @@ import { DatePipe, DecimalPipe, TitleCasePipe, SlicePipe, NgOptimizedImage } fro
 import { RouterLink, ActivatedRoute, Router } from '@angular/router';
 import { CartService, CartGroup } from '../../services/cart.service';
 import { OrderService } from '../../services/order.service';
-import { StorageService } from '../../services/storage.service';
+import { AuthService } from '../../services/auth.service';
 import { FavoriteService } from '../../services/favorite.service';
 import { ReturnItem, ReturnService, ReturnRequest } from '../../services/return.service';
 import { ReviewService } from '../../services/review.service';
@@ -34,7 +34,7 @@ import { OrderTimelineComponent } from '../shared/order-timeline/order-timeline.
 export class CartComponent implements OnInit {
   public cartService = inject(CartService);
   private orderService = inject(OrderService);
-  private storageService = inject(StorageService);
+  private auth = inject(AuthService);
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private favoriteService = inject(FavoriteService);
@@ -125,7 +125,7 @@ export class CartComponent implements OnInit {
   }
 
   loadAddresses(): void {
-    if (!this.storageService.getUser()) {
+    if (!this.auth.user()) {
       this.addressesLoaded.set(true);
       return;
     }
@@ -142,7 +142,7 @@ export class CartComponent implements OnInit {
   }
 
   loadOrders(): void {
-    const user = this.storageService.getUser();
+    const user = this.auth.user();
     if (user && user.id) {
       this.loadingOrders.set(true);
       this.orderService.getOrdersByBuyer(user.id).subscribe({
@@ -162,7 +162,7 @@ export class CartComponent implements OnInit {
 
   // Returns Logic
   loadEligibleOrders(): void {
-    const user = this.storageService.getUser();
+    const user = this.auth.user();
     if (!user) return;
 
     // The server owns the 30-day window (returnDeadline, from the delivery date) and enforces it
@@ -184,7 +184,7 @@ export class CartComponent implements OnInit {
   }
 
   submitReturn(): void {
-    const user = this.storageService.getUser();
+    const user = this.auth.user();
     if (!user || !this.selectedOrder() || this.selectedItems().length === 0) return;
 
     const total = this.selectedItems().reduce((sum, i) => sum + i.price * i.returnQuantity, 0);
@@ -238,7 +238,7 @@ export class CartComponent implements OnInit {
 
     forkJoin(requests).subscribe((results) => {
       const reviewsForOrder = results
-        .map((res) => res.reviews.find((r) => r.userId === this.storageService.getUser()?.id))
+        .map((res) => res.reviews.find((r) => r.userId === this.auth.user()?.id))
         .filter((r): r is Review => !!r);
 
       this.reviewedItems.update((prev) => ({
@@ -349,7 +349,7 @@ export class CartComponent implements OnInit {
   }
 
   checkout(group?: CartGroup) {
-    const user = this.storageService.getUser();
+    const user = this.auth.user();
     if (!user) {
       this.router.navigate(['/login'], { queryParams: { returnUrl: '/cart' } });
       return;

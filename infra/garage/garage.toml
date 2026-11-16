@@ -1,0 +1,15 @@
+# Garage, the S3-compatible object store behind the media service (PLAN.md 8.1, ADR 0006).
+# Single node for compose. Secrets are NOT here: GARAGE_RPC_SECRET and the default key/bucket
+# (GARAGE_DEFAULT_ACCESS_KEY / _SECRET_KEY / _BUCKET) come from the environment, see .env.example.
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "sqlite"
+replication_factor = 1
+
+rpc_bind_addr = "[::]:3901"
+rpc_public_addr = "127.0.0.1:3901"
+
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "[::]:3900"
+# no root_domain: path-style only (http://host/<bucket>/<key>), which is what nginx forwards

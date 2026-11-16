@@ -14,7 +14,8 @@ public class Review {
   private String username;
   private int rating; // 1 to 5
   private String comment;
-  private List<String> photoUrls;
+  /** Uploaded photos (PLAN.md 7.2). */
+  private List<ListingImage> photos = new java.util.ArrayList<>();
   private LocalDateTime createdAt;
   /** Server-computed: the author has received an order containing this product (PLAN.md 3.3). */
   private boolean verifiedPurchase;
@@ -23,13 +24,12 @@ public class Review {
     this.createdAt = LocalDateTime.now();
   }
 
-  public Review(String productId, String userId, String username, int rating, String comment, List<String> photoUrls) {
+  public Review(String productId, String userId, String username, int rating, String comment) {
     this.productId = productId;
     this.userId = userId;
     this.username = username;
     this.rating = rating;
     this.comment = comment;
-    this.photoUrls = photoUrls;
     this.createdAt = LocalDateTime.now();
   }
 
@@ -81,13 +81,19 @@ public class Review {
     this.comment = comment;
   }
 
-  public List<String> getPhotoUrls() {
-    return photoUrls;
+  public List<ListingImage> getPhotos() {
+    return photos == null ? List.of() : photos;
   }
 
-  public void setPhotoUrls(List<String> photoUrls) {
-    this.photoUrls = photoUrls;
+  public void setPhotos(List<ListingImage> photos) {
+    this.photos = photos == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(photos);
   }
+
+  /** Read-only alias for one release: the {@code card} rendition of each photo. */
+  public List<String> getPhotoUrls() {
+    return getPhotos().stream().map(ListingImage::cardUrl).toList();
+  }
+
 
   public boolean isVerifiedPurchase() {
     return verifiedPurchase;

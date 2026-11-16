@@ -17,7 +17,7 @@ spring:
               '[/**]':
                 allowed-origins: "${CORS_ALLOWED_ORIGINS:http://localhost:4200}"
                 allowed-methods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
-                allowed-headers: [Authorization, Content-Type, X-Correlation-Id]
+                allowed-headers: [Authorization, Content-Type, X-XSRF-TOKEN, X-Correlation-Id]
                 exposed-headers: [X-Total-Count, X-Correlation-Id, X-RateLimit-Remaining]
                 allow-credentials: true
                 max-age: 3600
@@ -55,6 +55,12 @@ spring:
               order: 10
               predicates:
                 - Path=/api/inventory/**
+              filters: *default-limit
+            - id: media
+              uri: ${MEDIA_URL:http://localhost:8084}
+              order: 10
+              predicates:
+                - Path=/api/media/**
               filters: *default-limit
             - id: realtime
               uri: ${CORE_WS_URL:ws://localhost:8081}

@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { Review, ReviewResponse } from '../models/review.model';
+import { ReviewRequest, Review, ReviewResponse } from '../models/review.model';
 import { environment } from '../../environments/environment';
 
 const API_URL = environment.apiUrl + '/reviews';
@@ -16,7 +16,8 @@ export class ReviewService {
         return this.http.get<ReviewResponse>(`${API_URL}/product/${productId}`);
     }
 
-    createReview(review: Review): Observable<Review> {
+    /** Author and verified purchase are set by the server; photos are uploaded media (PLAN.md 7.2). */
+    createReview(review: ReviewRequest): Observable<Review> {
         return this.http.post<Review>(API_URL, review);
     }
 }

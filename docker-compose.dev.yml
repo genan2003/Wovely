@@ -1,5 +1,5 @@
 # Local development only: publishes the infrastructure ports so services can run on the host.
-#   make infra   starts MongoDB, Redis and RabbitMQ with these ports on 127.0.0.1
+#   make infra   starts MongoDB, Redis, RabbitMQ, Garage and imgproxy with these ports on 127.0.0.1
 services:
   redis:
     ports:
@@ -8,3 +8,9 @@ services:
     ports:
       - "127.0.0.1:5672:5672"
       - "127.0.0.1:15672:15672"
+  garage:
+    ports:
+      - "127.0.0.1:3900:3900"   # S3 API (media service on the host; ng serve proxies /wovely-media here)
+  imgproxy:
+    ports:
+      - "127.0.0.1:8088:8080"   # ng serve proxies /img here

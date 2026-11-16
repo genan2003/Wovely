@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, signal, inject } from '@ang
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { InventoryService } from '../../services/inventory.service';
-import { StorageService } from '../../services/storage.service';
+import { AuthService } from '../../services/auth.service';
 import { ReturnService, ReturnRequest } from '../../services/return.service';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Order, OrderItem } from '../../models/order.model';
@@ -19,7 +19,7 @@ import { OrderTimelineComponent } from '../shared/order-timeline/order-timeline.
 })
 export class SellerOrdersComponent implements OnInit {
   inventoryService = inject(InventoryService);
-  storageService = inject(StorageService);
+  auth = inject(AuthService);
   returnService = inject(ReturnService);
   private dialog = inject(DialogService);
   private toast = inject(ToastService);
@@ -55,7 +55,7 @@ export class SellerOrdersComponent implements OnInit {
   sellerId: string = '';
 
   ngOnInit(): void {
-    const user = this.storageService.getUser();
+    const user = this.auth.user();
     if (user) {
       this.sellerId = user.id;
       this.loadOrders();
@@ -231,11 +231,16 @@ export class SellerOrdersComponent implements OnInit {
     // The label contains the buyer's shipping address: set it as text, never as HTML.
     const doc = printWindow.document;
     doc.title = 'Wovely shipping label';
-    const style = doc.createElement('style');
-    style.textContent =
-      'body { font-family: monospace; white-space: pre; padding: 40px; } pre { border: 2px dashed var(--wv-line-strong); padding: 16px; display: inline-block; }';
-    doc.head.appendChild(style);
+    // Styled through CSSOM: the blank window inherits our CSP, which blocks a <style> element without the nonce
+    // (PLAN.md 11.3). It has none of our stylesheets either, so tokens are resolved from this document.
+    const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    Object.assign(doc.body.style, { fontFamily: 'monospace', whiteSpace: 'pre', padding: '40px' });
     const pre = doc.createElement('pre');
+    Object.assign(pre.style, {
+      border: `2px dashed ${token('--wv-line-strong') || 'currentColor'}`,
+      padding: '16px',
+      display: 'inline-block',
+    });
     pre.textContent = this.selectedLabel();
     doc.body.appendChild(pre);
     printWindow.print();

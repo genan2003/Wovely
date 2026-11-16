@@ -13,13 +13,15 @@ import { AuditTrailComponent } from './audit-trail/audit-trail.component';
 import { ToastService } from '../../services/toast.service';
 import { EmptyStateComponent } from '../shared/empty-state/empty-state.component';
 import { ImageFallbackDirective } from '../../directives/image-fallback.directive';
+import { StoredImage, toRefs } from '../../models/media.model';
+import { PhotoUploaderComponent } from '../shared/photo-uploader/photo-uploader.component';
 
 export type AdminTab = 'ads' | 'users' | 'orders' | 'returns' | 'flags' | 'audit';
 const TABS: AdminTab[] = ['ads', 'users', 'orders', 'returns', 'flags', 'audit'];
 
 @Component({
   selector: 'app-admin',
-  imports: [DecimalPipe, 
+  imports: [DecimalPipe, PhotoUploaderComponent, 
     FormsModule,
     UserCrmComponent,
     OrderResolutionComponent,
@@ -57,7 +59,7 @@ export class AdminComponent implements OnInit {
     description: '',
     price: 0,
     sellerId: '',
-    imageUrl: '',
+    images: [],
     category: '',
     co2EmissionScore: '',
     shippingMethod: '',
@@ -108,6 +110,8 @@ export class AdminComponent implements OnInit {
   openEditModal(ad: Product): void {
     this.selectedAd.set(ad);
     this.editForm.set({ ...ad });
+    this.editPhotos.set(ad.images ?? []);
+    this.editPhotosTried.set(false);
     this.isEditing.set(true);
   }
 
@@ -116,10 +120,23 @@ export class AdminComponent implements OnInit {
     this.selectedAd.set(null);
   }
 
+  /** Photos being edited by the moderator (PLAN.md 7.2); new ones are the admin's own uploads. */
+  readonly editPhotos = signal<StoredImage[]>([]);
+  readonly editPhotosBusy = signal(false);
+  readonly editPhotosTried = signal(false);
+
   saveEdits(): void {
     const adToSave = this.editForm();
+    this.editPhotosTried.set(true);
+    if (this.editPhotosBusy()) return;
+    if (this.editPhotos().some((p) => !p.alt.trim())) {
+      this.toast.info('Describe each photo for people who can’t see it.');
+      return;
+    }
     if (adToSave && adToSave.id) {
-      this.adminService.updateAdContent(adToSave.id, adToSave).subscribe({
+      // imageUrl is read-only: the listing's photos are sent as {mediaId, alt} in order
+      const { imageUrl: _cover, images: _images, ...content } = adToSave;
+      this.adminService.updateAdContent(adToSave.id, { ...content, images: toRefs(this.editPhotos()) }).subscribe({
         next: () => {
           this.closeEditModal();
           this.loadPendingAds();

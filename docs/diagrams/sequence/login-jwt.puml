@@ -1,18 +1,20 @@
 @startuml login-jwt
 !include ../_theme.puml
-title Sign-in and JWT use across services
+title Sign-in, refresh cookie and JWT use across services
 
-' Derived from: wovely AuthController, security/jwt/JwtUtils, security/jwt/AuthTokenFilter,
-' products|inventory security/{AuthTokenFilter,JwtUtils,OwnershipGuard};
-' frontend guards/auth.guard (roleGuard), interceptors/auth.interceptor, services/{auth,toast}.service
+' Derived from: wovely AuthController, security/AuthCookies, services/RefreshTokenService,
+' security/jwt/JwtUtils; products|inventory security/{AuthTokenFilter,JwtUtils,OwnershipGuard};
+' frontend app.config (provideAppInitializer), services/{auth,toast}.service, guards/auth.guard (roleGuard),
+' interceptors/auth.interceptor
 autonumber
 actor "Seller" as U
 participant "Angular SPA" as Web
 box "core service :8081" #FAF6EF
   participant "AuthController" as Auth
+  participant "RefreshTokenService" as RTS
   participant "JwtUtils" as CoreJwt
 end box
-database "MongoDB\nusers" as DB
+database "MongoDB\nusers, refresh_tokens" as DB
 box "products :8082 / inventory :8083" #E8F1E4
   participant "AuthTokenFilter" as Filter
   participant "OwnershipGuard\n@ownership" as Guard
@@ -26,12 +28,34 @@ Web -> Auth ++ : POST /api/auth/signin
 Auth -> DB : findByUsername
 DB --> Auth : user (BCrypt hash, roles, accountStatus)
 alt credentials valid and account ACTIVE
+  Auth -> RTS : issue(userId)
+  RTS -> DB : save {tokenHash, csrfHash, expiresAt}\n(SHA-256 only)
   Auth -> CoreJwt : generateJwtToken()
   CoreJwt --> Auth : HS256 JWT\nsub=username, **uid=userId**, roles[]
-  Auth --> Web -- : 200 {accessToken, id, roles}
-  Web -> Web : AuthService.user signal + sessionStorage\nnavigate to returnUrl (same-site paths only)
+  Auth --> Web -- : 200 {accessToken, id, roles} — no refresh token in the body\nSet-Cookie: **wovely_refresh** (HttpOnly; Secure; SameSite=Strict; Path=/api/auth)\nSet-Cookie: **XSRF-TOKEN** (readable; Secure; SameSite=Strict; Path=/)
+  Web -> Web : access token in memory only (AuthService)\nnavigate to returnUrl (same-site paths only)
 else wrong password / BANNED / SUSPENDED
   Auth --> Web : 401 {status, error, message}
+end
+
+== Reload (or 401 later): renew from the cookie ==
+Web -> Web : provideAppInitializer → restoreSession()\nno XSRF-TOKEN cookie → guest, no request
+Web -> Auth ++ : POST /api/auth/refresh\nCookie: wovely_refresh (sent by the browser)\nX-XSRF-TOKEN: <cookie value>
+Auth -> RTS ++ : rotate(cookie, header)
+alt header ≠ CSRF token bound to the cookie
+  RTS --> Auth : ApiException 403
+  Auth --> Web : 403 — cookies left alone
+else live token
+  RTS -> DB : findAndModify {tokenHash, revoked:false}\n→ revoked, rotatedAt, replacedBy (atomic)
+  RTS -> DB : save new pair
+  RTS --> Auth -- : Rotation(userId, session)
+  Auth --> Web -- : 200 {accessToken, …} + rotated cookies
+else spent ≤ 10 s ago and successor still live (second tab)
+  RTS --> Auth : sibling session (not theft)
+  Auth --> Web : 200 {accessToken, …} + its own cookies
+else any other reuse, expired, unknown, or user locked
+  RTS -> DB : revokeAll(userId) on reuse / lock
+  Auth --> Web : 401 + both cookies cleared (Max-Age=0)
 end
 
 == Later: seller opens own inventory (roleGuard passes) ==
@@ -39,9 +63,9 @@ Web -> Filter ++ : GET /api/products/seller/{sellerId}\nAuthorization: Bearer <j
 Filter -> Filter : verify signature with JWT_SECRET\nbuild JwtPrincipal(uid, username, roles)
 alt token invalid or expired
   Filter --> Web : 401 (treated as anonymous)
-  Web -> Auth : authInterceptor: POST /api/auth/refresh, retry once
+  Web -> Auth : authInterceptor: POST /api/auth/refresh (as above), retry once
   note right of Web
-    Refresh fails or no refresh token:
+    Refresh fails or no session cookie:
     clear session, notice, /login?returnUrl=…
   end note
 else token valid
@@ -60,6 +84,7 @@ end
 note over Filter, Ctl
   The core service resolves the subject from MongoDB on every request
   (picks up bans immediately). products/inventory trust the signed claims
-  until expiry — short-lived tokens: PLAN.md 2.9
+  until expiry — short-lived tokens: PLAN.md 2.9. Sign-out (POST /api/auth/signout,
+  same CSRF header) revokes the session and clears both cookies: PLAN.md 11.2
 end note
 @enduml

@@ -11,7 +11,9 @@ left to right direction
 class User {
   id, username, email, password
   fullName, city, region
-  makerStory, workshopImageUrl
+  makerStory
+  workshopImage : ProfileImage
+  {field} workshopImageUrl : derived, read-only
   strikes : int
   accountStatus : EAccountStatus
   suspendedUntil : Date
@@ -25,11 +27,26 @@ class Address <<embedded>> {
   city, postalCode, country
   isDefault : boolean
 }
+class ProfileImage <<record>> {
+  mediaId, alt
+  width, height
+  urls : thumb, card, full
+}
+User *-- "0..1" ProfileImage : workshop photo
+
 class RefreshToken {
   tokenHash is unique
   userId
+  csrfHash
   expiresAt, revoked
+  rotatedAt, replacedBy
+  isUsable(now) : boolean
 }
+note right of RefreshToken
+  SHA-256 of the HttpOnly cookie and of its
+  CSRF companion; raw values never stored
+  (PLAN.md 11.2)
+end note
 class Order {
   orderNumber, buyerId, sellerId
   {field} totalCents : long  (total_cents)

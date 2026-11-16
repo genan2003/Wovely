@@ -51,6 +51,6 @@ public class AdminProductController {
 
   @PutMapping("/{id}")
   public Product editProductContent(@PathVariable("id") String id, @Valid @RequestBody ListingRequest request) {
-    return listings.editByAdmin(id, request);
+    return listings.editByAdmin(id, request, com.wovely.common.security.OwnershipGuard.current());
   }
 }

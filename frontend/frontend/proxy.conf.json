@@ -1,4 +1,6 @@
 {
   "/api": { "target": "http://localhost:8090", "secure": false, "changeOrigin": false },
-  "/ws": { "target": "http://localhost:8090", "ws": true, "secure": false }
+  "/ws": { "target": "http://localhost:8090", "ws": true, "secure": false },
+  "/wovely-media": { "target": "http://localhost:3900", "secure": false, "changeOrigin": false },
+  "/img": { "target": "http://localhost:8088", "secure": false, "changeOrigin": false }
 }

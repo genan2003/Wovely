@@ -2,10 +2,10 @@ import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@ang
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { OrderService } from '../../services/order.service';
-import { StorageService } from '../../services/storage.service';
+import { AuthService } from '../../services/auth.service';
 import { ReviewService } from '../../services/review.service';
 import { Order, OrderItem, OrderStatus } from '../../models/order.model';
-import { Review } from '../../models/review.model';
+import { Review, ReviewRequest } from '../../models/review.model';
 import { FormsModule } from '@angular/forms';
 
 @Component({
@@ -17,7 +17,7 @@ import { FormsModule } from '@angular/forms';
 })
 export class ReviewsComponent implements OnInit {
   private orderService = inject(OrderService);
-  private storageService = inject(StorageService);
+  private auth = inject(AuthService);
   private reviewService = inject(ReviewService);
 
   ordersToReview = signal<Order[]>([]);
@@ -35,7 +35,7 @@ export class ReviewsComponent implements OnInit {
   }
 
   loadOrders(): void {
-    const user = this.storageService.getUser();
+    const user = this.auth.user();
     if (user && user.id) {
       this.orderService.getOrdersByBuyer(user.id).subscribe((orders) => {
         // Filter delivered orders that could be reviewed
@@ -61,16 +61,16 @@ export class ReviewsComponent implements OnInit {
   }
 
   submitReview(): void {
-    const user = this.storageService.getUser();
+    const user = this.auth.user();
     const product = this.selectedProduct();
     if (!user || !product) return;
 
-    const review: Review = {
+    // the author is taken from the session by the server
+    const review: ReviewRequest = {
       productId: product.productId,
-      userId: user.id,
-      username: user.username,
       rating: this.rating(),
       comment: this.comment(),
+      photos: [],
     };
 
     this.reviewService.createReview(review).subscribe(() => {

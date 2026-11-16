@@ -5,17 +5,22 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -28,6 +33,8 @@ import com.wovely.wovely.payload.response.JwtResponse;
 import com.wovely.wovely.payload.response.MessageResponse;
 import com.wovely.wovely.repository.RoleRepository;
 import com.wovely.wovely.repository.UserRepository;
+import com.wovely.wovely.services.RefreshTokenService;
+import com.wovely.wovely.security.AuthCookies;
 import com.wovely.wovely.security.jwt.JwtUtils;
 import com.wovely.wovely.security.services.UserDetailsImpl;
 
@@ -50,55 +57,68 @@ public class AuthController {
     JwtUtils jwtUtils;
 
     @Autowired
-    com.wovely.wovely.services.RefreshTokenService refreshTokenService;
+    RefreshTokenService refreshTokenService;
+
+    @Autowired
+    AuthCookies authCookies;
 
     @PostMapping("/signin")
-    public ResponseEntity<?> authenticateUser(@Valid @RequestBody LoginRequest loginRequest) {
+    public ResponseEntity<JwtResponse> authenticateUser(@Valid @RequestBody LoginRequest loginRequest,
+            HttpServletResponse response) {
 
         Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(loginRequest.getUsername(), loginRequest.getPassword()));
 
         SecurityContextHolder.getContext().setAuthentication(authentication);
-        String jwt = jwtUtils.generateJwtToken(authentication);
-
         UserDetailsImpl userDetails = (UserDetailsImpl) authentication.getPrincipal();
-        List<String> roles = userDetails.getAuthorities().stream()
-                .map(item -> item.getAuthority())
-                .collect(Collectors.toList());
-
-        return ResponseEntity.ok(new JwtResponse(jwt,
-                userDetails.getId(),
-                userDetails.getUsername(),
-                userDetails.getEmail(),
-                roles).withRefresh(refreshTokenService.issue(userDetails.getId()), jwtUtils.getJwtExpirationMs()));
+        authCookies.write(response, refreshTokenService.issue(userDetails.getId()), refreshTokenService.validity());
+        return ResponseEntity.ok(session(userDetails, jwtUtils.generateJwtToken(authentication)));
     }
 
     /**
-     * Exchange a refresh token for a new access token + rotated refresh token (PLAN.md 2.9).
-     * Banned/suspended users are refused and signed out everywhere.
+     * Exchanges the refresh-token cookie for a new access token and rotates both cookies (PLAN.md 2.9, 11.2).
+     * Needs the CSRF token in {@code X-XSRF-TOKEN} (403 otherwise). Banned/suspended users are refused and signed
+     * out everywhere. Every 401 also clears the cookies, so the SPA stops trying.
      */
     @PostMapping("/refresh")
-    public ResponseEntity<?> refresh(@RequestBody java.util.Map<String, String> body) {
-        var rotation = refreshTokenService.rotate(body.get("refreshToken"))
-                .orElseThrow(() -> new org.springframework.security.authentication.BadCredentialsException("Invalid refresh token"));
-        User user = userRepository.findById(rotation.userId())
-                .orElseThrow(() -> new org.springframework.security.authentication.BadCredentialsException("Invalid refresh token"));
+    public ResponseEntity<JwtResponse> refresh(
+            @CookieValue(name = AuthCookies.REFRESH, required = false) String refreshToken,
+            @RequestHeader(name = AuthCookies.CSRF_HEADER, required = false) String csrfToken,
+            HttpServletResponse response) {
+        var rotation = refreshTokenService.rotate(refreshToken, csrfToken);
+        User user = rotation.flatMap(r -> userRepository.findById(r.userId())).orElse(null);
+        if (user == null) {
+            authCookies.clear(response);
+            throw new BadCredentialsException("Invalid refresh token");
+        }
         UserDetailsImpl details = UserDetailsImpl.build(user);
         if (!details.isAccountNonLocked()) {
             refreshTokenService.revokeAll(user.getId());
-            throw new org.springframework.security.authentication.LockedException("Account is locked");
+            authCookies.clear(response);
+            throw new LockedException("Account is locked");
         }
-        List<String> roles = details.getAuthorities().stream().map(a -> a.getAuthority()).collect(Collectors.toList());
-        return ResponseEntity.ok(new JwtResponse(jwtUtils.generateJwtToken(details), details.getId(),
-                details.getUsername(), details.getEmail(), roles)
-                .withRefresh(rotation.newToken(), jwtUtils.getJwtExpirationMs()));
+        authCookies.write(response, rotation.get().session(), refreshTokenService.validity());
+        return ResponseEntity.ok(session(details, jwtUtils.generateJwtToken(details)));
     }
 
-    /** Revokes the given refresh token. Always 200 (idempotent). */
+    /**
+     * Revokes the session in the refresh-token cookie and clears both cookies. Idempotent: 200 without a cookie too;
+     * a known session without its CSRF token is 403 and left alone.
+     */
     @PostMapping("/signout")
-    public ResponseEntity<?> signout(@RequestBody(required = false) java.util.Map<String, String> body) {
-        refreshTokenService.revoke(body != null ? body.get("refreshToken") : null);
+    public ResponseEntity<MessageResponse> signout(
+            @CookieValue(name = AuthCookies.REFRESH, required = false) String refreshToken,
+            @RequestHeader(name = AuthCookies.CSRF_HEADER, required = false) String csrfToken,
+            HttpServletResponse response) {
+        refreshTokenService.revoke(refreshToken, csrfToken);
+        authCookies.clear(response);
         return ResponseEntity.ok(new MessageResponse("Signed out"));
+    }
+
+    private JwtResponse session(UserDetailsImpl details, String accessToken) {
+        List<String> roles = details.getAuthorities().stream().map(a -> a.getAuthority()).collect(Collectors.toList());
+        return new JwtResponse(accessToken, details.getId(), details.getUsername(), details.getEmail(), roles)
+                .withExpiry(jwtUtils.getJwtExpirationMs());
     }
 
     @PostMapping("/signup")

@@ -22,7 +22,21 @@ public class Product {
   /** Price in whole RON cents — the only stored amount (PLAN.md 7.5); {@link #getPrice()} is its decimal view. */
   private Long priceCents;
   private String sellerId;
-  private String imageUrl;
+  /**
+   * Legacy free-text image URL (before PLAN.md 7.2), still under its old key. ListingImagesMigration imports it into
+   * {@link #images} and clears it; never sent to clients.
+   */
+  @org.springframework.data.mongodb.core.mapping.Field("imageUrl")
+  @com.fasterxml.jackson.annotation.JsonIgnore
+  private String externalImageUrl;
+  /** Photos, first = cover (PLAN.md 7.2). */
+  private java.util.List<ListingImage> images = new java.util.ArrayList<>();
+  /** The external URL a migrated photo came from, kept for the record. */
+  @com.fasterxml.jackson.annotation.JsonIgnore
+  private String legacyImageUrl;
+  /** Why a legacy image could not be migrated (e.g. host not allowed), so the migration doesn't retry it forever. */
+  @com.fasterxml.jackson.annotation.JsonIgnore
+  private String imageMigrationError;
   private String category;
   private String categoryPath; // e.g., "Home & Living > Ceramics > Mugs"
   private java.util.List<String> materials;
@@ -67,7 +81,7 @@ public class Product {
     this.description = description;
     this.priceCents = priceCents;
     this.sellerId = sellerId;
-    this.imageUrl = imageUrl;
+    this.externalImageUrl = imageUrl;
     this.category = category;
     this.categoryPath = categoryPath;
     this.materials = materials;
@@ -130,12 +144,47 @@ public class Product {
     this.sellerId = sellerId;
   }
 
+  /**
+   * Read-only alias for one release (PLAN.md 7.2): the cover's {@code card} rendition, for clients that show one
+   * picture (cart, orders, inventory). Null without photos; external URLs are never returned.
+   */
   public String getImageUrl() {
-    return imageUrl;
+    return images == null || images.isEmpty() ? null : images.get(0).cardUrl();
   }
 
-  public void setImageUrl(String imageUrl) {
-    this.imageUrl = imageUrl;
+  public java.util.List<ListingImage> getImages() {
+    return images == null ? java.util.List.of() : images;
+  }
+
+  public void setImages(java.util.List<ListingImage> images) {
+    this.images = images == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(images);
+  }
+
+  @com.fasterxml.jackson.annotation.JsonIgnore
+  public String getExternalImageUrl() {
+    return externalImageUrl;
+  }
+
+  public void setExternalImageUrl(String externalImageUrl) {
+    this.externalImageUrl = externalImageUrl;
+  }
+
+  @com.fasterxml.jackson.annotation.JsonIgnore
+  public String getLegacyImageUrl() {
+    return legacyImageUrl;
+  }
+
+  public void setLegacyImageUrl(String legacyImageUrl) {
+    this.legacyImageUrl = legacyImageUrl;
+  }
+
+  @com.fasterxml.jackson.annotation.JsonIgnore
+  public String getImageMigrationError() {
+    return imageMigrationError;
+  }
+
+  public void setImageMigrationError(String imageMigrationError) {
+    this.imageMigrationError = imageMigrationError;
   }
 
   public String getCategory() {

@@ -42,12 +42,12 @@
 
 /* Goods sit straight on the cloth: no card box around them */
 .product-card { position: relative; display: flex; flex-direction: column; gap: var(--wv-space-1); }
-.product-card__media { position: relative; overflow: hidden; margin-bottom: var(--wv-space-2); background: var(--wv-cloth-deep); }
+/* the frame holds the 4:5 shape; the cover fills it (NgOptimizedImage fill mode, PLAN.md 7.2) */
+.product-card__media { position: relative; overflow: hidden; margin-bottom: var(--wv-space-2); background: var(--wv-cloth-deep); aspect-ratio: 4 / 5; }
 .product-card__media img {
   display: block;
   width: 100%;
-  height: auto;
-  aspect-ratio: 4 / 5;
+  height: 100%;
   object-fit: cover;
   transition: transform 400ms var(--wv-ease);
 }

@@ -20,7 +20,7 @@
   } @else if (product(); as p) {
     <article class="layout">
       <div class="media">
-        <img [src]="p.imageUrl || 'placeholder-product.svg'" appFallback [alt]="p.name" width="800" height="1000">
+        <app-photo-gallery [photos]="p.images ?? []" [name]="p.name" [priority]="true" />
       </div>
 
       <div class="buy">
@@ -97,6 +97,9 @@
             <app-rating [value]="review.rating" />
           </div>
           <p>{{ review.comment }}</p>
+          @if (review.photos?.length) {
+            <app-photo-gallery class="review-item__photos" [photos]="review.photos!" [name]="'this review'" />
+          }
         </div>
       } @empty {
         <p class="reviews__empty">No reviews yet. Buyers can review this after their order arrives.</p>

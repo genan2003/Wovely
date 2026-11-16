@@ -41,6 +41,7 @@ class ListingControllerTest extends SecuredWebMvcTest {
     static final String BASE = "/api/products/seller/" + TestTokens.SELLER_ID;
 
     @MockitoBean ProductRepository productRepository;
+    @MockitoBean com.wovely.common.media.MediaClient mediaClient;
     @MockitoBean CategoryRepository categoryRepository;
     @MockitoBean StockService stockService;
     @MockitoBean CatalogQueryService catalogQuery;

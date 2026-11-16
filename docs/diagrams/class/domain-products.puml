@@ -9,7 +9,10 @@ class Product {
   id, name, description
   {field} priceCents : long  (JSON: price + priceCents)
   sellerId
-  imageUrl, materials
+  images : List<ListingImage>  (max 8, first = cover)
+  {field} imageUrl : derived, read-only (cover card URL)
+  legacyImageUrl, imageMigrationError
+  materials
   category, categoryPath
   city, region, latitude, longitude
   co2EmissionScore, shippingMethod
@@ -31,9 +34,25 @@ class Category {
 class Review {
   id, productId, userId, username
   rating : int
-  comment, photoUrls
+  comment
+  photos : List<ListingImage>  (max 6)
+  {field} photoUrls : derived, read-only
   verifiedPurchase : boolean
 }
+class ListingImage <<record>> {
+  mediaId
+  alt : required
+  width, height
+  urls : thumb, card, full
+}
+note right of ListingImage
+  Copy of a MediaRef from the media service
+  (POST /internal/media/attach, PLAN.md 7.2):
+  renditions render without a call to media.
+end note
+Product *-- "0..8" ListingImage
+Review *-- "0..6" ListingImage
+
 enum EDeliveryEmission {
   ZERO
   LOW

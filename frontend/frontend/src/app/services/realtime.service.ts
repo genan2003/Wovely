@@ -3,7 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Client, IMessage } from '@stomp/stompjs';
 import { Subject } from 'rxjs';
 import { ChatMessage } from '../models/chat.model';
-import { StorageService } from './storage.service';
+import { AuthService } from './auth.service';
 import { environment, wsUrl } from '../../environments/environment';
 
 const CHAT_API = environment.apiUrl + '/chat';
@@ -19,7 +19,7 @@ export const defaultStompFactory: StompClientFactory = (config) => new Client(co
  */
 @Injectable({ providedIn: 'root' })
 export class RealtimeService {
-  private storage = inject(StorageService);
+  private auth = inject(AuthService);
   private http = inject(HttpClient);
   factory: StompClientFactory = defaultStompFactory;
 
@@ -33,13 +33,13 @@ export class RealtimeService {
   readonly unreadCount = signal(0);
 
   start(): void {
-    if (this.client || !this.storage.getToken()) return;
+    if (this.client || !this.auth.accessToken()) return;
     this.refreshUnread();
     this.client = this.factory({
       brokerURL: wsUrl(),
       reconnectDelay: 5000,
       beforeConnect: (c) => {
-        c.connectHeaders = { Authorization: `Bearer ${this.storage.getToken() ?? ''}` };
+        c.connectHeaders = { Authorization: `Bearer ${this.auth.accessToken() ?? ''}` };
       },
       onConnect: () => {
         this.connected.set(true);
@@ -60,7 +60,7 @@ export class RealtimeService {
 
   /** Re-read the unread count from the server (e.g. after a conversation was opened and marked read). */
   refreshUnread(): void {
-    const me = this.storage.getUser()?.id;
+    const me = this.auth.user()?.id;
     if (!me) return;
     this.http.get<ChatMessage[]>(`${CHAT_API}/unread/${me}`).subscribe({
       next: (list) => this.unreadCount.set(list?.length ?? 0),
@@ -75,7 +75,7 @@ export class RealtimeService {
     } catch {
       return;
     }
-    if (msg.receiverId === this.storage.getUser()?.id) {
+    if (msg.receiverId === this.auth.user()?.id) {
       this.unreadCount.update((n) => n + 1);
     }
     this.incoming.next(msg);

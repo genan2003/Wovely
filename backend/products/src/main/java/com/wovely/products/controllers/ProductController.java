@@ -156,7 +156,9 @@ public class ProductController {
   @PreAuthorize("@ownership.sellerOrAdmin(#sellerId)")
   public Map<String, Object> updateProduct(@PathVariable String sellerId, @PathVariable String productId,
       @Valid @RequestBody ListingRequest request) {
-    return SellerListingQueries.toView(listings.updateBySeller(sellerId, productId, request));
+    // new photos must be the caller's uploads: the seller's, or the admin's when an admin edits
+    return SellerListingQueries.toView(listings.updateBySeller(sellerId, productId, request,
+        OwnershipGuard.current().userId()));
   }
 
   /** Soft delete (PLAN.md 2.8). */

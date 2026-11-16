@@ -34,6 +34,7 @@ public class PublicUserController {
                 profile.put("username", user.getUsername());
                 profile.put("fullName", user.getFullName());
                 profile.put("makerStory", user.getMakerStory());
+                profile.put("workshopImage", user.getWorkshopImage());
                 profile.put("workshopImageUrl", user.getWorkshopImageUrl());
                 profile.put("city", user.getCity());
                 profile.put("region", user.getRegion());

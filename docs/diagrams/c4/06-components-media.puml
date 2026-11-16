@@ -1,0 +1,45 @@
+@startuml 06-components-media
+!include <C4/C4_Component>
+title Media service — components (C4 level 3)
+
+' Derived from: backend/media controllers/, services/, storage/, events/; ADR 0006. Repositories are collapsed into MongoDB.
+LAYOUT_WITH_LEGEND()
+
+Container(web, "Web app", "Angular SPA via nginx")
+Container(gateway, "API gateway", "Spring Cloud Gateway")
+Container(other, "Products / core", "Spring Boot", "Attach media (PLAN 7.2)")
+ContainerDb(garage, "Garage", "S3", "wovely-media: incoming/, media/")
+Container(imgproxy, "imgproxy", "Image server", "Signed renditions")
+Container(rabbit, "RabbitMQ", "wovely.media")
+ContainerDb(mongo, "MongoDB", "media")
+
+Container_Boundary(media, "Media service :8084") {
+  Component(api, "MediaController", "REST /api/media", "Upload tickets, confirm, read, delete")
+  Component(internalApi, "InternalMediaController", "REST /internal/media", "attach (owner + purpose + READY, all or nothing), detach, import")
+  Component(fetcher, "ImageFetcher", "HTTP client", "Import only: https, allowlisted hosts, no redirects")
+  Component(service, "MediaService", "Service", "Purpose rules, quota, guarded status changes, 1 h expiry job")
+  Component(sanitizer, "ImageSanitizer", "Service", "Magic bytes, header dimensions, decode, orient, re-encode (no metadata)")
+  Component(urls, "ImgproxyUrls", "Service", "HMAC-SHA256 signed /img/ URLs: thumb, card, full")
+  Component(store, "ObjectStore", "S3 client", "Pre-sign PUT (type + length signed), read, write, delete")
+  Component(bootstrap, "StorageBootstrap", "Startup", "Lifecycle rule: incoming/ expires after 1 day")
+  Component(relay, "MediaEventRelay", "Scheduled", "Publishes outboxPending media with publisher confirms")
+}
+
+Rel(gateway, api, "/api/media/**")
+Rel(other, internalApi, "attach / detach / import", "API key")
+Rel(service, fetcher, "Import legacy images")
+Rel(web, garage, "PUT pre-signed URL", "via nginx")
+Rel(web, imgproxy, "GET /img/…", "via nginx")
+
+Rel(api, service, "Uses")
+Rel(internalApi, service, "Uses")
+Rel(service, sanitizer, "Cleans uploads")
+Rel(service, urls, "Rendition URLs")
+Rel(service, store, "Uses")
+Rel(service, mongo, "Guarded findAndModify")
+Rel(store, garage, "S3, path-style")
+Rel(bootstrap, garage, "PutBucketLifecycle")
+Rel(relay, mongo, "Reads outboxPending, clears it")
+Rel(relay, rabbit, "MediaReady", "AMQP")
+Rel(imgproxy, garage, "Reads media/")
+@enduml

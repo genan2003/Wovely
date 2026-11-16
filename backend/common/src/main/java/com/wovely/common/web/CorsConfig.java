@@ -22,7 +22,7 @@ public class CorsConfig {
         CorsConfiguration cfg = new CorsConfiguration();
         cfg.setAllowedOrigins(Arrays.stream(origins.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList());
         cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        cfg.setAllowedHeaders(List.of("Authorization", "Content-Type", CorrelationId.HEADER));
+        cfg.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-XSRF-TOKEN", CorrelationId.HEADER));
         cfg.setExposedHeaders(List.of("X-Total-Count", CorrelationId.HEADER));
         cfg.setAllowCredentials(true);
         cfg.setMaxAge(3600L);

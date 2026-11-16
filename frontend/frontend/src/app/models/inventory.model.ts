@@ -1,13 +1,18 @@
 /** Listing review state, set by the products service (docs/diagrams/state/product-status.puml). */
 export type ListingStatus = 'PENDING' | 'APPROVED' | 'NEEDS_CHANGES' | 'REJECTED' | 'ARCHIVED';
 
+import { StoredImage } from './media.model';
+
 export interface InventoryItem {
     id?: string;
     productId: string;
     sellerId: string;
     productName: string;
     description?: string;
+    /** Read-only cover URL (PLAN.md 7.2). */
     imageUrl: string;
+    /** Photos in order, the first is the cover. */
+    images?: StoredImage[];
     category: string;
     categoryPath?: string;
     price: number;

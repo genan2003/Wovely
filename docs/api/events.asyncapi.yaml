@@ -1,0 +1,91 @@
+asyncapi: 3.0.0
+info:
+  title: Wovely domain events
+  version: 1.0.0
+  description: |
+    Events between Wovely services over RabbitMQ topic exchanges (PLAN.md Phase 8). Every publisher uses the
+    outbox pattern of ADR 0001: the outbox mark is written in the same single-document update as the state
+    change, and a relay publishes with publisher confirms. Delivery is at least once, so consumers must be
+    idempotent (by `version` or by message id). Payload records live in `backend/common`
+    (`com.wovely.common.events`).
+defaultContentType: application/json
+
+servers:
+  compose:
+    host: rabbitmq:5672
+    protocol: amqp
+    protocolVersion: 0-9-1
+    description: RabbitMQ 4.4 from docker-compose.yml
+
+channels:
+  stockChanged:
+    address: stock.changed
+    description: Topic exchange `wovely.inventory`, routing key `stock.changed`. Owner is inventory (ADR 0001).
+    bindings:
+      amqp:
+        is: routingKey
+        exchange: { name: wovely.inventory, type: topic, durable: true, autoDelete: false }
+    messages:
+      stockChanged: { $ref: '#/components/messages/StockChanged' }
+  mediaReady:
+    address: media.ready
+    description: Topic exchange `wovely.media`, routing key `media.ready`. Owner is media (ADR 0006).
+    bindings:
+      amqp:
+        is: routingKey
+        exchange: { name: wovely.media, type: topic, durable: true, autoDelete: false }
+    messages:
+      mediaReady: { $ref: '#/components/messages/MediaReady' }
+
+operations:
+  publishStockChanged:
+    action: send
+    channel: { $ref: '#/channels/stockChanged' }
+    summary: Inventory publishes the full stock state of a product after every change (StockEventRelay).
+  consumeStockChanged:
+    action: receive
+    channel: { $ref: '#/channels/stockChanged' }
+    summary: Products applies it to its read model when `version` is newer than the one it holds.
+  publishMediaReady:
+    action: send
+    channel: { $ref: '#/channels/mediaReady' }
+    summary: Media publishes once an upload is validated and stored (MediaEventRelay). No consumer yet (PLAN 7.2).
+
+components:
+  messages:
+    StockChanged:
+      name: StockChanged
+      contentType: application/json
+      correlationId: { location: $message.header#/message_id }
+      description: "Message id `<productId>:<version>`. State transfer (full level, not a delta)."
+      payload: { $ref: '#/components/schemas/StockChanged' }
+    MediaReady:
+      name: MediaReady
+      contentType: application/json
+      correlationId: { location: $message.header#/message_id }
+      description: "Message id `<mediaId>:ready`. Immutable, so a duplicate is harmless."
+      payload: { $ref: '#/components/schemas/MediaReady' }
+  schemas:
+    StockChanged:
+      type: object
+      required: [productId, sellerId, stockQuantity, lowStockThreshold, active, version, occurredAt]
+      properties:
+        productId: { type: string }
+        sellerId: { type: string }
+        stockQuantity: { type: integer, minimum: 0 }
+        lowStockThreshold: { type: integer, minimum: 0 }
+        active: { type: boolean, description: false once the listing is archived }
+        version: { type: integer, format: int64, description: Grows with every change of this product }
+        occurredAt: { type: string, format: date-time }
+    MediaReady:
+      type: object
+      required: [mediaId, ownerId, purpose, contentType, width, height, sizeBytes, occurredAt]
+      properties:
+        mediaId: { type: string }
+        ownerId: { type: string, description: User id of the uploader }
+        purpose: { type: string, enum: [LISTING, REVIEW, AVATAR, CHAT] }
+        contentType: { type: string, enum: [image/jpeg, image/png], description: Of the re-encoded copy }
+        width: { type: integer }
+        height: { type: integer }
+        sizeBytes: { type: integer, format: int64 }
+        occurredAt: { type: string, format: date-time }

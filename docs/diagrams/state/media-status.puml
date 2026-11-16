@@ -1,0 +1,29 @@
+@startuml media-status
+!include ../_theme.puml
+title Media status
+
+' Derived from: backend/media models/EMediaStatus, services/MediaService (guarded findAndModify per transition)
+[*] --> PENDING : POST /api/media/uploads\n(ticket issued)
+PENDING --> READY : confirm: clean image stored\n(outboxPending → MediaReady)
+PENDING --> REJECTED : confirm: not an acceptable image\n(422, upload deleted)
+PENDING --> EXPIRED : not confirmed within 1 h\n(expiry job, upload deleted)
+PENDING --> DELETED : owner or admin deletes
+READY --> DELETED : owner or admin deletes (only while unattached),\nor the listing/review/profile detaches it
+REJECTED --> DELETED : owner or admin deletes
+READY : renditions served by imgproxy
+READY : may be attached (internal attach)
+EXPIRED --> [*]
+DELETED --> [*]
+note left of READY
+  attachedTo marks what shows the photo
+  (listing:<id>, review:<id>, user:<id>:workshop).
+  One target per photo; a user DELETE of an attached
+  photo is 409.
+end note
+note right of READY
+  Confirming again is a no-op (200).
+  Every transition is a findAndModify on the
+  expected status, so a confirm racing the
+  expiry job or a delete cannot win twice.
+end note
+@enduml

@@ -8,7 +8,7 @@ import {
   ManualOrderItem,
   ManualOrderResponse,
 } from '../../models/manual-order.model';
-import { StorageService } from '../../services/storage.service';
+import { AuthService } from '../../services/auth.service';
 import { HttpErrorResponse } from '@angular/common/http';
 
 @Component({
@@ -20,7 +20,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 })
 export class ManualOrderComponent implements OnInit {
   inventoryService = inject(InventoryService);
-  storageService = inject(StorageService);
+  auth = inject(AuthService);
 
   private fb = inject(FormBuilder);
 
@@ -51,7 +51,7 @@ export class ManualOrderComponent implements OnInit {
   sellerName: string = '';
 
   ngOnInit(): void {
-    const user = this.storageService.getUser();
+    const user = this.auth.user();
     if (user) {
       this.sellerId = user.id;
       this.sellerName = user.username;

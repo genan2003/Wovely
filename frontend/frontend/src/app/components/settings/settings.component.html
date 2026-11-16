@@ -23,9 +23,9 @@
             <div class="form-text" id="city-help">Shown on your public maker profile.</div>
           </div>
           <div class="col-12">
-            <label class="form-label" for="workshopImage">Workshop photo URL</label>
-            <input id="workshopImage" type="url" class="form-control" formControlName="workshopImageUrl" aria-describedby="image-help">
-            <div class="form-text" id="image-help">Buyers see this next to your products.</div>
+            <app-photo-uploader purpose="AVATAR" [max]="1" label="Workshop photo" [showErrors]="triedSaving()"
+                                [(images)]="workshopPhoto" (busyChange)="photoBusy.set($event)" />
+            <div class="form-text">Buyers see this on your maker profile and next to your products.</div>
           </div>
           <div class="col-12">
             <label class="form-label" for="makerStory">Your story</label>
@@ -34,7 +34,8 @@
         }
       </div>
       <div class="settings-actions">
-        <button type="submit" class="btn btn-primary" [disabled]="form.pristine || form.invalid">Save changes</button>
+        <button type="submit" class="btn btn-primary"
+                [disabled]="(form.pristine && !photoChanged()) || form.invalid || photoBusy()">Save changes</button>
       </div>
     </form>
   </section>

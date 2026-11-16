@@ -6,6 +6,7 @@ import { ManualOrderRequest, ManualOrderResponse } from '../models/manual-order.
 import { Order, UpdateOrderRequest } from '../models/order.model';
 import { Product } from '../models/product.model';
 import { environment } from '../../environments/environment';
+import { toRefs } from '../models/media.model';
 
 const PRODUCTS_API = environment.apiUrl + '/products';
 const SELLER_API = environment.apiUrl + '/seller';
@@ -90,7 +91,8 @@ export class InventoryService {
             description: item.description || item.productName || '',
             price: item.price || 0,
             sellerId: sellerId,
-            imageUrl: item.imageUrl || '',
+            // photos are uploaded media, sent as {mediaId, alt} in order (PLAN.md 7.2)
+            images: toRefs(item.images ?? []),
             category: item.category || 'Uncategorized',
             categoryPath: item.categoryPath || '',
             materials: [], // Default to empty list
@@ -117,7 +119,8 @@ export class InventoryService {
             name: item.productName,
             description: item.description,
             price: item.price,
-            imageUrl: item.imageUrl,
+            // undefined keeps the stored photos; an array replaces them
+            images: item.images ? toRefs(item.images) : undefined,
             category: item.category,
             categoryPath: item.categoryPath,
             city: item.city,

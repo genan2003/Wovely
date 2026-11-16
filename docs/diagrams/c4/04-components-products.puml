@@ -9,6 +9,7 @@ Container(gateway, "API gateway", "Spring Cloud Gateway")
 Container(core, "Core service", "Spring Boot")
 Container(inventory, "Inventory service", "Spring Boot")
 Container(rabbit, "RabbitMQ", "wovely.inventory")
+Container(media, "Media service", "Spring Boot", "Photos: attach, detach, import")
 ContainerDb(mongo, "MongoDB", "products, categories, reviews")
 
 Container_Boundary(products, "Products service :8082") {
@@ -27,6 +28,8 @@ Container_Boundary(products, "Products service :8082") {
   Component(invClient, "InventoryClient", "HTTP client", "Register, set level, restock, deactivate")
   Component(auditClient, "AuditClient", "HTTP client", "POST /internal/audit")
   Component(verifyClient, "PurchaseVerificationClient", "HTTP client", "GET /internal/orders/verify-purchase")
+  Component(mediaClient, "MediaClient", "HTTP client (wovely-common)", "Attach photos (IDOR guard), release, import")
+  Component(migration, "ListingImagesMigration", "Scheduled", "Imports legacy imageUrl into images[0], once")
 }
 
 Rel(gateway, productApi, "/api/products/**")
@@ -45,6 +48,11 @@ Rel(listings, auditClient, "Records")
 Rel(listings, mongo, "Saves")
 Rel(sellerViews, mongo, "Reads")
 Rel(reviewApi, verifyClient, "Uses")
+Rel(listings, mediaClient, "Attach new photos, delete removed ones")
+Rel(reviewApi, mediaClient, "Attach review photos")
+Rel(migration, mediaClient, "Import")
+Rel(migration, mongo, "images[0], legacyImageUrl")
+Rel(mediaClient, media, "/internal/media/**", "API key")
 Rel(stock, invClient, "Uses")
 Rel(stock, readModel, "Applies result")
 Rel(listener, readModel, "Applies event")

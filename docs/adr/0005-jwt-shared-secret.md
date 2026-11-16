@@ -14,6 +14,10 @@ request would add a network hop and a single point of failure, and the project h
 - The gateway pre-checks tokens at the edge. Authorisation stays in the services.
 - Access tokens live 15 minutes. Opaque refresh tokens live 7 days, are stored as SHA-256 hashes, rotate on each
   use, and a re-used token revokes the user's whole family.
+- *Amended by PLAN.md 11.2 (2026-11-16):* the refresh token is only ever an `HttpOnly; Secure; SameSite=Strict;
+  Path=/api/auth` cookie, bound to a readable `XSRF-TOKEN` cookie that refresh and sign-out must echo in
+  `X-XSRF-TOKEN`. The SPA keeps the access token in memory and renews it from the cookie at start-up. A reuse within
+  10 s of a rotation, while its successor is still live, counts as a second tab, not theft.
 - Service-to-service calls use a separate secret, `INTERNAL_API_KEY`, on `/internal/**` only.
 
 ## Consequences
