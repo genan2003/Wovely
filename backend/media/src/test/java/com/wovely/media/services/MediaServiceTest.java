@@ -439,15 +439,41 @@ class MediaServiceTest {
     @Test
     void staleUploadsExpireAndTheirObjectsAreDeleted() {
         Media stale = pending("buyer-1", EMediaPurpose.REVIEW);
-        when(mongo.find(any(Query.class), eq(Media.class))).thenReturn(List.of(stale));
+        when(mongo.find(any(Query.class), eq(Media.class))).thenAnswer(inv ->
+                EMediaStatus.PENDING.equals(inv.getArgument(0, Query.class).getQueryObject().get("status"))
+                        ? List.of(stale) : List.of());
         when(mongo.findAndModify(any(Query.class), any(Update.class), eq(Media.class))).thenReturn(stale);
 
         assertThat(service.expireStaleUploads()).isEqualTo(1);
         verify(store).delete("incoming/m-1");
         ArgumentCaptor<Query> query = ArgumentCaptor.forClass(Query.class);
-        verify(mongo).find(query.capture(), eq(Media.class));
-        assertThat(query.getValue().getQueryObject()).containsEntry("status", EMediaStatus.PENDING)
+        verify(mongo, org.mockito.Mockito.times(2)).find(query.capture(), eq(Media.class));
+        assertThat(query.getAllValues().get(0).getQueryObject()).containsEntry("status", EMediaStatus.PENDING)
             .containsEntry("uploadExpiresAt", new org.bson.Document("$lt", NOW));
+    }
+
+    @Test
+    void lookupPhotosAreDeletedAfterAnHour() {
+        Media lookup = pending("seller-1", EMediaPurpose.LOOKUP);
+        lookup.setStatus(EMediaStatus.READY);
+        lookup.setObjectKey("media/m-1.jpg");
+        when(mongo.find(any(Query.class), eq(Media.class))).thenAnswer(inv ->
+                EMediaStatus.READY.equals(inv.getArgument(0, Query.class).getQueryObject().get("status"))
+                        ? List.of(lookup) : List.of());
+        when(mongo.findAndModify(any(Query.class), any(Update.class), eq(Media.class))).thenReturn(lookup);
+
+        assertThat(service.expireStaleUploads()).isEqualTo(1);
+        verify(store).delete("media/m-1.jpg");
+        ArgumentCaptor<Query> query = ArgumentCaptor.forClass(Query.class);
+        verify(mongo, org.mockito.Mockito.times(2)).find(query.capture(), eq(Media.class));
+        assertThat(query.getAllValues().get(1).getQueryObject()).containsEntry("purpose", EMediaPurpose.LOOKUP)
+            .containsEntry("readyAt", new org.bson.Document("$lt", NOW.minus(java.time.Duration.ofHours(1))));
+    }
+
+    @Test
+    void lookupPhotosCanNeverBeAttached() {
+        assertThatThrownBy(() -> service.attach(new AttachRequest("seller-1", EMediaPurpose.LOOKUP, List.of("m-1"), "listing:p-1")))
+            .isInstanceOf(ApiException.class).hasFieldOrPropertyWithValue("status", HttpStatus.BAD_REQUEST);
     }
 
     @Test

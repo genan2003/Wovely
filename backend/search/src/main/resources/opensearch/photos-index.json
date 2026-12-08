@@ -1,0 +1,24 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "index": { "knn": true }
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "mediaId": { "type": "keyword" },
+      "productId": { "type": "keyword" },
+      "sellerId": { "type": "keyword" },
+      "productVersion": { "type": "long" },
+      "forLookup": { "type": "boolean" },
+      "phash": { "type": "long" },
+      "embeddingModel": { "type": "keyword" },
+      "embedding": {
+        "type": "knn_vector",
+        "dimension": __DIMENSIONS__,
+        "method": { "name": "hnsw", "engine": "lucene", "space_type": "cosinesimil" }
+      }
+    }
+  }
+}

@@ -65,11 +65,12 @@ public class ProductController {
       @RequestParam(required = false) String region,
       @RequestParam(required = false) java.math.BigDecimal minPrice,
       @RequestParam(required = false) java.math.BigDecimal maxPrice,
+      @RequestParam(required = false) String q,
       @RequestParam(required = false) Integer page,
       @RequestParam(required = false) Integer size) {
     var result = catalogQuery.search(
         new CatalogQueryService.Filter(category, categoryPath, isEco, deliveryEmission, localPickup, isHandmade, city,
-            region, minPrice, maxPrice),
+            region, minPrice, maxPrice, q),
         page, size);
     return ResponseEntity.ok()
         .header("X-Total-Count", String.valueOf(result.total()))

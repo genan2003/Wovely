@@ -1,0 +1,58 @@
+@startuml photo-lookup
+!include ../_theme.puml
+title Find a listing by photo (PLAN 7.3, ADR 0008)
+
+' Derived from: manual-order.component.ts, MediaService/MediaAnalyzer/VisionClient (media),
+' PhotoLookupController/PhotoLookupService/PhotoIndex (search), gateway application.yml.
+actor Seller
+participant "SPA\nmanual order" as SPA
+participant "Gateway" as G
+participant "Media" as M
+participant "Garage" as S3
+participant "Vision\n(CLIP, Python)" as V
+participant "Search\nPhotoLookupService" as SR
+database "OpenSearch\nwovely-photos" as OS
+
+== Listing photos get features in the background ==
+note over M : confirm of a LISTING photo sets analysisPending
+M -> S3 : read stored image
+M -> M : pHash (64-bit DCT)
+M -> V : POST /internal/embed (service key)
+alt vision up
+  V --> M : 512-d embedding
+else vision down
+  V --> M : 503
+  M -> M : keep pHash, retry later (back-off ×2, ≤ 8)
+end
+M -> M : store features (+ analyzedOutboxPending if attached)
+M -> SR : MediaAnalyzed (RabbitMQ) / ProductChanged.photoIds from products
+SR -> M : POST /internal/media/features
+SR -> OS : upsert photo: membership (versioned) + features
+
+== Lookup ==
+Seller -> SPA : "Find by photo" (camera)
+SPA -> G : POST /api/media/uploads {purpose: LOOKUP}
+G -> M
+M --> SPA : pre-signed PUT
+SPA -> S3 : PUT photo (via nginx)
+SPA -> G : POST /api/media/{id}/confirm
+G -> M : sanitize → READY (private, deleted after 1 h)
+SPA -> G : POST /api/search/photo-lookup {mediaId} (seller JWT)
+G -> SR : (own route, no products fallback)
+SR -> M : POST /internal/media/{id}/analyze {ownerId = JWT uid}
+alt someone else's photo
+  M --> SR : 403
+  SR --> SPA : 403
+else own photo
+  M -> V : embed now if missing
+  M --> SR : pHash + embedding
+  alt embedding
+    SR -> OS : knn(embedding) filter sellerId, forLookup, embeddingModel
+  else pHash only
+    SR -> OS : script_score 64 − bitCount(phash ⊕ q), min_score 52
+  end
+  SR -> OS : _mget listings (name, cover, price, stock)
+  SR --> SPA : {method, matches: top 5 own listings + similarity}
+  SPA --> Seller : "97% alike" · Add to sale
+end
+@enduml

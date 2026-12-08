@@ -88,3 +88,45 @@
         max-width: 1200px;
     }
 }
+
+/* Find by name or photo (PLAN.md 7.3) */
+.finder { display: flex; flex-wrap: wrap; gap: var(--wv-space-2); align-items: center; }
+.finder__name { position: relative; flex: 1 1 14rem; }
+.finder__name .bi { position: absolute; inset-inline-start: var(--wv-space-3); top: 50%; transform: translateY(-50%); color: var(--wv-ink-soft); }
+.finder__name input { padding-inline-start: calc(var(--wv-space-3) * 2 + 1rem); }
+.finder__photo { display: inline-flex; align-items: center; gap: var(--wv-space-2); margin: 0; }
+.finder__photo:has(+ #find-by-photo:focus-visible) { outline: 2px solid var(--wv-focus); outline-offset: 2px; }
+
+.lookup {
+  margin-bottom: var(--wv-space-5);
+  padding: var(--wv-space-4);
+  background: var(--wv-cloth-deep);
+  border: 1px solid var(--wv-line);
+  border-radius: var(--wv-radius-m);
+}
+.lookup__head { display: flex; gap: var(--wv-space-3); align-items: center; }
+.lookup__photo { width: 72px; height: 72px; object-fit: cover; border-radius: var(--wv-radius-s); border: 1px solid var(--wv-line-strong); }
+.lookup__status { flex: 1; min-width: 0; }
+.lookup__close { align-self: flex-start; }
+.lookup__matches { list-style: none; margin: var(--wv-space-4) 0 0; padding: 0; display: grid; gap: var(--wv-space-2); }
+
+.match {
+  display: flex; align-items: center; gap: var(--wv-space-3);
+  padding: var(--wv-space-2) var(--wv-space-3);
+  background: var(--wv-surface-raised);
+  border: 1px solid var(--wv-line);
+  border-radius: var(--wv-radius-s);
+}
+.match__cover { width: 56px; height: 56px; object-fit: cover; border-radius: var(--wv-radius-s); }
+.match__body { flex: 1; min-width: 0; }
+.match__name { margin: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.match__meta { margin: 0; font-size: var(--wv-text-sm); color: var(--wv-ink-soft); }
+.match__alike { display: inline-flex; align-items: center; gap: var(--wv-space-2); font-size: var(--wv-text-xs); color: var(--wv-ink-soft); font-variant-numeric: tabular-nums; }
+/* similarity as a single thread being drawn across */
+.match__thread { display: inline-block; width: 4.5rem; height: 2px; background: var(--wv-line); }
+.match__thread span { display: block; height: 100%; background: var(--wv-primary); }
+
+@media (max-width: 30rem) {
+  .match { flex-wrap: wrap; }
+  .match .btn { width: 100%; }
+}

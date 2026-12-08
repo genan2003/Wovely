@@ -18,7 +18,8 @@ import com.wovely.products.models.Product;
 
 /**
  * Public catalog search executed in MongoDB instead of in memory (PLAN.md 2.10).
- * User input is always regex-quoted.
+ * User input is always regex-quoted. Ranked, typo-tolerant search with facets is the search service (PLAN.md 8.2);
+ * this stays as the plain fallback the SPA uses when search is unavailable.
  */
 @Service
 public class CatalogQueryService {
@@ -31,7 +32,15 @@ public class CatalogQueryService {
      * @param deliveryEmission the dirtiest acceptable level: ZERO = zero-emission only, LOW = zero or low
      */
     public record Filter(String category, String categoryPath, Boolean isEco, EDeliveryEmission deliveryEmission,
-            Boolean localPickup, Boolean isHandmade, String city, String region, java.math.BigDecimal minPrice, java.math.BigDecimal maxPrice) {
+            Boolean localPickup, Boolean isHandmade, String city, String region, java.math.BigDecimal minPrice, java.math.BigDecimal maxPrice,
+            String q) {
+
+        /** Without free text. */
+        public Filter(String category, String categoryPath, Boolean isEco, EDeliveryEmission deliveryEmission,
+                Boolean localPickup, Boolean isHandmade, String city, String region, java.math.BigDecimal minPrice,
+                java.math.BigDecimal maxPrice) {
+            this(category, categoryPath, isEco, deliveryEmission, localPickup, isHandmade, city, region, minPrice, maxPrice, null);
+        }
 
         /** The effective emission ceiling, or {@code null} when not filtering. */
         EDeliveryEmission emissionCeiling() {
@@ -83,6 +92,12 @@ public class CatalogQueryService {
         }
         if (Boolean.TRUE.equals(f.isHandmade())) {
             and.add(where("isHandmade").is(true));
+        }
+        if (notBlank(f.q())) {
+            // Fallback text match while the search service is down (PLAN.md 8.2): substring, no ranking or typos
+            String text = Pattern.quote(f.q().trim());
+            and.add(new Criteria().orOperator(where("name").regex(text, "i"), where("description").regex(text, "i"),
+                    where("materials").regex(text, "i")));
         }
         if (notBlank(f.city())) {
             and.add(where("city").regex(Pattern.quote(f.city().trim()), "i"));

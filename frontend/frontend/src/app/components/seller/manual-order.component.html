@@ -23,9 +23,74 @@
       <div class="col-lg-7">
         <div class="card border-0 shadow-sm rounded-4 h-100">
           <div class="card-header bg-white border-0 pt-4 px-4">
-            <h2 class="h5 mb-0">Choose products</h2>
+            <h2 class="h5 mb-3">Choose products</h2>
+            <div class="finder">
+              <div class="finder__name">
+                <label class="visually-hidden" for="find-by-name">Find by name</label>
+                <i class="bi bi-search" aria-hidden="true"></i>
+                <input id="find-by-name" type="search" class="form-control" placeholder="Find by name"
+                       [value]="nameQuery()" (input)="nameQuery.set($any($event.target).value)">
+              </div>
+              <label class="btn btn-outline-primary finder__photo" for="find-by-photo">
+                <i class="bi bi-camera" aria-hidden="true"></i> Find by photo
+              </label>
+              <input #photoInput id="find-by-photo" class="visually-hidden" type="file"
+                     accept="image/jpeg,image/png,image/webp" capture="environment"
+                     [disabled]="lookupStage() === 'uploading' || lookupStage() === 'searching'"
+                     (change)="findByPhoto(photoInput)">
+            </div>
           </div>
           <div class="card-body p-4">
+            @if (lookupStage() !== 'idle') {
+              <section class="lookup" aria-labelledby="lookup-title" [attr.aria-busy]="lookupStage() === 'uploading' || lookupStage() === 'searching'">
+                <div class="lookup__head">
+                  @if (lookupPreview(); as preview) {
+                    <img class="lookup__photo" [src]="preview" alt="The photo you searched with" width="72" height="72">
+                  }
+                  <div class="lookup__status">
+                    <h3 id="lookup-title" class="h6 mb-1">Your photo</h3>
+                    <p class="mb-0 small" role="status">
+                      @switch (lookupStage()) {
+                        @case ('uploading') { Sending the photo… {{ lookupPercent() }}% }
+                        @case ('searching') { Looking for it among your listings… }
+                        @case ('done') {
+                          @if (lookupMatches().length) {
+                            {{ lookupMatches().length === 1 ? '1 listing looks' : lookupMatches().length + ' listings look' }} like it.
+                            @if (lookupResult()?.method === 'PHASH') { Only identical photos are recognised right now. }
+                          } @else {
+                            None of your listings look like this photo. Find it by name below.
+                          }
+                        }
+                        @case ('error') { {{ lookupError() }} }
+                      }
+                    </p>
+                  </div>
+                  <button type="button" class="btn btn-sm btn-link lookup__close" (click)="clearLookup()">Clear</button>
+                </div>
+                @if (lookupStage() === 'done' && lookupMatches().length) {
+                  <ol class="lookup__matches">
+                    @for (m of lookupMatches(); track m.productId) {
+                      <li class="match">
+                        <img class="match__cover" [src]="m.images[0]?.urls?.['thumb'] || 'placeholder-product.svg'" alt="" width="56" height="56">
+                        <div class="match__body">
+                          <p class="match__name">{{ m.name }}</p>
+                          <p class="match__meta">{{ m.price | number: '1.2-2' }} RON · {{ m.stockQuantity }} in stock</p>
+                          <span class="match__alike">
+                            <span class="match__thread" aria-hidden="true"><span [style.width.%]="percent(m.similarity)"></span></span>
+                            {{ percent(m.similarity) }}% alike
+                          </span>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-primary" [disabled]="isSelected(m.productId)"
+                                (click)="addMatch(m)">
+                          {{ isSelected(m.productId) ? 'In the sale' : 'Add to sale' }}
+                        </button>
+                      </li>
+                    }
+                  </ol>
+                }
+              </section>
+            }
+
             @if (loading()) {
               <div class="text-center py-5">
                 <div class="spinner-border text-success"></div>

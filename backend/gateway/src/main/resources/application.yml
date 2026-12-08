@@ -18,7 +18,7 @@ spring:
                 allowed-origins: "${CORS_ALLOWED_ORIGINS:http://localhost:4200}"
                 allowed-methods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
                 allowed-headers: [Authorization, Content-Type, X-XSRF-TOKEN, X-Correlation-Id]
-                exposed-headers: [X-Total-Count, X-Correlation-Id, X-RateLimit-Remaining]
+                exposed-headers: [X-Total-Count, X-Correlation-Id, X-RateLimit-Remaining, X-Search-Fallback]
                 allow-credentials: true
                 max-age: 3600
           default-filters:
@@ -62,6 +62,39 @@ spring:
               predicates:
                 - Path=/api/media/**
               filters: *default-limit
+            # Search (PLAN.md 8.2, ADR 0007). Public search goes through a circuit breaker: when the search service
+            # is down, slow or failing, the gateway answers 503 + X-Search-Fallback at once and the SPA falls back
+            # to GET /api/products (Mongo). Reindexing has no fallback.
+            # Find by photo (PLAN.md 7.3): sellers only; no products fallback, its errors reach the SPA as they are
+            - id: search-photo
+              uri: ${SEARCH_URL:http://localhost:8085}
+              order: 5
+              predicates:
+                - Path=/api/search/photo-lookup
+              filters: *default-limit
+            - id: search
+              uri: ${SEARCH_URL:http://localhost:8085}
+              order: 10
+              predicates:
+                - Path=/api/search,/api/search/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: ${API_RATE_PER_SEC:20}
+                    redis-rate-limiter.burstCapacity: ${API_BURST:60}
+                    redis-rate-limiter.requestedTokens: 1
+                    key-resolver: "#{@userOrIpKeyResolver}"
+                - name: CircuitBreaker
+                  args:
+                    name: search
+                    fallbackUri: forward:/fallback/search
+                    statusCodes: [500, 502, 503, 504]
+            - id: search-admin
+              uri: ${SEARCH_URL:http://localhost:8085}
+              order: 10
+              predicates:
+                - Path=/api/admin/search/**
+              filters: *default-limit
             - id: realtime
               uri: ${CORE_WS_URL:ws://localhost:8081}
               order: 10
@@ -73,6 +106,21 @@ spring:
               predicates:
                 - Path=/api/**
               filters: *default-limit
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      search:
+        sliding-window-size: 20
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        slow-call-duration-threshold: 2s
+        wait-duration-in-open-state: 15s
+        permitted-number-of-calls-in-half-open-state: 3
+  timelimiter:
+    instances:
+      search:
+        timeout-duration: ${SEARCH_TIMEOUT:3s}
 
 wovely:
   app:

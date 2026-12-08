@@ -1,4 +1,4 @@
-import { deliveryOptions } from './fixtures';
+import { deliveryOptions, searchResult } from './fixtures';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Page } from '@playwright/test';
@@ -90,6 +90,7 @@ export async function mockShop(page: Page): Promise<void> {
     [/^\/api\/public\/delivery-options$/, deliveryOptions],
     [/^\/api\/orders\/o-2$/, orders[2]], // DELIVERED, for the review page
     [/^\/api\/products$/, catalog],
+    [/^\/api\/search$/, searchResult(catalog as never)],
     [/^\/api\/products\/p-\d$/, catalog[0]],
     [/^\/api\/products\/seller\/[^/]+$/, { items: inventoryItems, totalItems: 6, lowStockCount: 1, outOfStockCount: 1 }],
     [/^\/api\/products\/seller\/[^/]+\/dashboard$/, { totalProducts: 6, inStock: 5, lowStock: 1, outOfStock: 1, categoryBreakdown: { Home: 6 }, lowStockPreview: [inventoryItems[1]] }],

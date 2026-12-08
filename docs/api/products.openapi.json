@@ -22,6 +22,31 @@
                 },
                 "type": "object"
             },
+            "Cover": {
+                "properties": {
+                    "alt": {
+                        "type": "string"
+                    },
+                    "height": {
+                        "format": "int32",
+                        "type": "integer"
+                    },
+                    "mediaId": {
+                        "type": "string"
+                    },
+                    "urls": {
+                        "additionalProperties": {
+                            "type": "string"
+                        },
+                        "type": "object"
+                    },
+                    "width": {
+                        "format": "int32",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
             "CreateCategoryRequest": {
                 "properties": {
                     "name": {
@@ -286,6 +311,88 @@
                 },
                 "type": "object"
             },
+            "ProductChanged": {
+                "properties": {
+                    "category": {
+                        "type": "string"
+                    },
+                    "categoryPath": {
+                        "type": "string"
+                    },
+                    "city": {
+                        "type": "string"
+                    },
+                    "cover": {
+                        "$ref": "#/components/schemas/Cover"
+                    },
+                    "deliveryEmission": {
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "handmade": {
+                        "type": "boolean"
+                    },
+                    "latitude": {
+                        "format": "double",
+                        "type": "number"
+                    },
+                    "listedAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "localPickup": {
+                        "type": "boolean"
+                    },
+                    "longitude": {
+                        "format": "double",
+                        "type": "number"
+                    },
+                    "materials": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "occurredAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "priceCents": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "productId": {
+                        "type": "string"
+                    },
+                    "ratingAverage": {
+                        "format": "double",
+                        "type": "number"
+                    },
+                    "region": {
+                        "type": "string"
+                    },
+                    "reviewCount": {
+                        "format": "int32",
+                        "type": "integer"
+                    },
+                    "sellerId": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "version": {
+                        "format": "int64",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
             "Review": {
                 "properties": {
                     "comment": {
@@ -366,6 +473,36 @@
                     "productId",
                     "rating"
                 ],
+                "type": "object"
+            },
+            "SnapshotItem": {
+                "properties": {
+                    "product": {
+                        "$ref": "#/components/schemas/ProductChanged"
+                    },
+                    "stockQuantity": {
+                        "format": "int32",
+                        "type": "integer"
+                    },
+                    "stockVersion": {
+                        "format": "int64",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "SnapshotPage": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/SnapshotItem"
+                        },
+                        "type": "array"
+                    },
+                    "next": {
+                        "type": "string"
+                    }
+                },
                 "type": "object"
             }
         },
@@ -585,6 +722,14 @@
                         "required": false,
                         "schema": {
                             "type": "number"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "q",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
                         }
                     },
                     {
@@ -1271,6 +1416,46 @@
                 },
                 "tags": [
                     "review-controller"
+                ]
+            }
+        },
+        "/internal/products/snapshot": {
+            "get": {
+                "operationId": "snapshot",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "after",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "limit",
+                        "required": false,
+                        "schema": {
+                            "default": 200,
+                            "format": "int32",
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/SnapshotPage"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "internal-catalog-controller"
                 ]
             }
         }

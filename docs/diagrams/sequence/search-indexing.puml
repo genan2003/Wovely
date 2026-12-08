@@ -1,0 +1,60 @@
+@startuml search-indexing
+!include ../_theme.puml
+title Search indexing — listing write → ProductChanged → OpenSearch (PLAN 8.2, ADR 0007)
+
+' Derived from: ProductOutboxCallback, ProductEventRelay, ProductOutbox (products); IndexEventsListener,
+' ListingWriter, ReindexService, IndexManager (search); gateway application.yml.
+actor Seller
+participant "Products\nListingService" as P
+participant "ProductOutboxCallback" as CB
+database "MongoDB\nproducts" as M
+participant "ProductEventRelay\n(every 250 ms)" as R
+queue "RabbitMQ\nwovely.products" as Q
+participant "Search\nIndexEventsListener" as L
+participant "ListingWriter" as W
+database "OpenSearch\nwovely-listings" as OS
+actor Buyer
+participant "Gateway" as G
+participant "SearchController" as SC
+
+== Write: the outbox mark is part of the same document write ==
+Seller -> P : PUT listing (or admin approves / archives)
+P -> CB : save(product)
+CB -> CB : contentVersion = nextVersion() (hybrid clock)\noutboxPending = true
+CB -> M : one document write
+P --> Seller : 200
+
+== Relay: at least once, newest state ==
+R -> M : find outboxPending, sort contentVersion
+R -> Q : ProductChanged(listing as buyers see it, rating, cover)\nmessage id <productId>:<version>
+Q --> R : publisher confirm
+R -> M : set outboxPending=false\n**only if** contentVersion still = sent version
+note right of R : A write that happened meanwhile\nstays pending and goes out next round
+
+== Index: version-guarded upsert ==
+Q -> L : ProductChanged
+alt malformed (no id, version ≤ 0)
+  L -> Q : reject → search.product-changed.dlq
+else valid
+  L -> W : apply(event)
+  W -> OS : _bulk scripted upsert to live (+ building) index\nif stored version > event version → noop
+  note right of OS : Not APPROVED → kept as hidden doc\n(forSale=false) with its version
+end
+... inventory's StockChanged follows the same path with its own stockVersion ...
+
+== Search ==
+Buyer -> G : GET /api/search?q=pulovr&material=wool&near=…
+alt search healthy
+  G -> SC : forward (circuit breaker, 3 s limit)
+  SC -> OS : _search alias (forSale only, fuzzy, post_filter, aggs)
+  OS --> SC : hits + facet counts
+  SC --> G : 200 SearchResult
+  G --> Buyer : 200
+else search down / slow / 5xx
+  G --> Buyer : 503 X-Search-Fallback: products
+  Buyer -> G : GET /api/products?q=…&deliveryEmission=… (Mongo fallback)
+end
+
+== Reindex (admin, zero downtime) ==
+note over SC, OS : POST /api/admin/search/reindex → new index behind wovely-listings-building\n(events write to it too) → load products' snapshot with the same guarded writes\n→ one _aliases call swaps both aliases → old index deleted
+@enduml

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, signal, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, signal, computed, inject } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { InventoryService } from '../../services/inventory.service';
@@ -10,6 +10,18 @@ import {
 } from '../../models/manual-order.model';
 import { AuthService } from '../../services/auth.service';
 import { HttpErrorResponse } from '@angular/common/http';
+import { Subscription } from 'rxjs';
+import { MediaService, UploadError } from '../../services/media.service';
+import { SearchService } from '../../services/search.service';
+import { PhotoLookupResult, PhotoMatch } from '../../models/search.model';
+
+/** Where "find by photo" is (PLAN.md 7.3). */
+export type LookupStage = 'idle' | 'uploading' | 'searching' | 'done' | 'error';
+
+/** Lower-case, accents removed: "Coș" finds "cos". */
+export function fold(text: string): string {
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
 
 @Component({
   selector: 'app-manual-order',
@@ -23,6 +35,19 @@ export class ManualOrderComponent implements OnInit {
   auth = inject(AuthService);
 
   private fb = inject(FormBuilder);
+  private media = inject(MediaService);
+  private search = inject(SearchService);
+  private destroyRef = inject(DestroyRef);
+
+  // Find by name or by photo (Story 2, PLAN.md 7.3)
+  nameQuery = signal('');
+  lookupStage = signal<LookupStage>('idle');
+  lookupPercent = signal(0);
+  lookupPreview = signal<string | null>(null);
+  lookupResult = signal<PhotoLookupResult | null>(null);
+  lookupError = signal<string | null>(null);
+  /** The upload/search in flight; a new photo or "Clear" cancels it, so a stale answer never shows. */
+  private lookupRun: Subscription | null = null;
 
   form = this.fb.nonNullable.group({
     buyerName: ['', Validators.required],
@@ -51,6 +76,7 @@ export class ManualOrderComponent implements OnInit {
   sellerName: string = '';
 
   ngOnInit(): void {
+    this.destroyRef.onDestroy(() => this.clearLookup());
     const user = this.auth.user();
     if (user) {
       this.sellerId = user.id;
@@ -75,8 +101,90 @@ export class ManualOrderComponent implements OnInit {
 
   // Computed properties
   filteredProducts = computed(() => {
-    return this.inventoryItems();
+    const q = fold(this.nameQuery());
+    const items = this.inventoryItems();
+    return q ? items.filter((p) => fold(p.productName ?? '').includes(q)) : items;
   });
+
+  /** Matches the seller can still add (their listing is in the inventory list). */
+  lookupMatches = computed(() => {
+    const known = new Set(this.inventoryItems().map((p) => p.productId));
+    return (this.lookupResult()?.matches ?? []).filter((m) => known.has(m.productId));
+  });
+
+  /** A photo from the camera or the files: upload it (purpose LOOKUP, private, gone in an hour), then search with it. */
+  findByPhoto(input: HTMLInputElement): void {
+    const file = input.files?.[0];
+    input.value = ''; // the same photo can be picked again
+    if (!file) {
+      return;
+    }
+    this.clearLookup();
+    const problem = MediaService.problemWith(file);
+    if (problem) {
+      this.lookupStage.set('error');
+      this.lookupError.set(problem);
+      return;
+    }
+    this.lookupPreview.set(URL.createObjectURL(file));
+    this.lookupStage.set('uploading');
+    this.lookupRun = this.media.upload(file, 'LOOKUP').subscribe({
+      next: (e) => {
+        if (e.kind === 'progress') {
+          this.lookupPercent.set(e.percent);
+        } else {
+          this.lookupStage.set('searching');
+          this.runLookup(e.image.mediaId);
+        }
+      },
+      error: (err: unknown) => this.failLookup(err instanceof UploadError ? err.message : 'The photo could not be uploaded. Try again.'),
+    });
+  }
+
+  private runLookup(mediaId: string): void {
+    this.lookupRun?.unsubscribe();
+    this.lookupRun = this.search.photoLookup(mediaId).subscribe({
+      next: (result) => {
+        this.lookupResult.set(result);
+        this.lookupStage.set('done');
+      },
+      error: (err: HttpErrorResponse) =>
+        this.failLookup(err.status === 503
+          ? 'Photo search is resting for a moment. Find the item by name meanwhile.'
+          : err.error?.message ?? 'The photo could not be searched with. Try again.'),
+    });
+  }
+
+  private failLookup(message: string): void {
+    this.lookupStage.set('error');
+    this.lookupError.set(message);
+  }
+
+  /** Adds a match to the sale (once). */
+  addMatch(match: PhotoMatch): void {
+    if (!this.isSelected(match.productId)) {
+      this.toggleProductSelection(match.productId);
+    }
+  }
+
+  clearLookup(): void {
+    this.lookupRun?.unsubscribe();
+    this.lookupRun = null;
+    const preview = this.lookupPreview();
+    if (preview) {
+      URL.revokeObjectURL(preview);
+    }
+    this.lookupPreview.set(null);
+    this.lookupResult.set(null);
+    this.lookupError.set(null);
+    this.lookupPercent.set(0);
+    this.lookupStage.set('idle');
+  }
+
+  /** 0.97 → 97. */
+  percent(similarity: number): number {
+    return Math.round(Math.max(0, Math.min(1, similarity)) * 100);
+  }
 
   cartTotal = computed(() => {
     return this.cartItems().reduce((total, item) => total + item.price * item.quantity, 0);

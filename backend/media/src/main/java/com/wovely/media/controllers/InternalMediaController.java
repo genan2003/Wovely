@@ -5,6 +5,7 @@ import java.util.List;
 import jakarta.validation.Valid;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,7 +24,10 @@ public class InternalMediaController {
 
     private final MediaService media;
 
-    public InternalMediaController(MediaService media) {
+    private final com.wovely.media.services.MediaAnalyzer analyzer;
+
+    public InternalMediaController(MediaService media, com.wovely.media.services.MediaAnalyzer analyzer) {
+        this.analyzer = analyzer;
         this.media = media;
     }
 
@@ -41,6 +45,20 @@ public class InternalMediaController {
     }
 
     /** Migration of images hosted elsewhere (allowlisted hosts only). */
+    /** Similarity features of ready photos, for the search index (PLAN.md 7.3). */
+    @PostMapping("/features")
+    public List<com.wovely.common.media.MediaFeatures> features(
+            @Valid @RequestBody com.wovely.media.payload.FeaturesRequest request) {
+        return analyzer.features(request.ids());
+    }
+
+    /** A seller's photo to search with, analysed now if it isn't yet; the owner must be the caller of search. */
+    @PostMapping("/{id}/analyze")
+    public com.wovely.common.media.MediaFeatures analyze(@PathVariable String id,
+            @Valid @RequestBody com.wovely.media.payload.AnalyzeRequest request) {
+        return analyzer.analyzeFor(id, request.ownerId());
+    }
+
     @PostMapping("/import")
     public MediaRef importFrom(@Valid @RequestBody ImportRequest request) {
         return media.importFrom(request);

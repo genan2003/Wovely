@@ -36,6 +36,7 @@ import com.wovely.media.support.TestTokens;
 class MediaControllerTest extends SecuredWebMvcTest {
 
     @MockitoBean MediaService media;
+    @MockitoBean com.wovely.media.services.MediaAnalyzer analyzer;
 
     private static final String UPLOAD = "{\"purpose\":\"REVIEW\",\"contentType\":\"image/jpeg\",\"sizeBytes\":5000}";
 
@@ -152,6 +153,47 @@ class MediaControllerTest extends SecuredWebMvcTest {
     void attachValidatesItsInput() throws Exception {
         mvc.perform(post("/internal/media/attach").header(INTERNAL_HEADER, INTERNAL_KEY)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"ownerId\":\"s\",\"purpose\":\"LISTING\",\"ids\":[],\"attachedTo\":\"listing:p\"}"))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void featuresAndAnalysisAreInternalOnly() throws Exception {
+        String ids = "{\"ids\":[\"m-1\"]}";
+        mvc.perform(post("/internal/media/features").contentType(MediaType.APPLICATION_JSON).content(ids))
+            .andExpect(status().isUnauthorized());
+        mvc.perform(post("/internal/media/features").header(AUTH, bearer(TestTokens.admin()))
+                .contentType(MediaType.APPLICATION_JSON).content(ids))
+            .andExpect(status().isForbidden());
+        mvc.perform(post("/internal/media/m-1/analyze").header(AUTH, bearer(TestTokens.seller()))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"ownerId\":\"seller-1\"}"))
+            .andExpect(status().isForbidden());
+        verify(analyzer, never()).features(any());
+        verify(analyzer, never()).analyzeFor(any(), any());
+    }
+
+    @Test
+    void featuresForSearch() throws Exception {
+        when(analyzer.features(java.util.List.of("m-1"))).thenReturn(java.util.List.of(new com.wovely.common.media.MediaFeatures(
+                "m-1", "seller-1", "LISTING", "listing:p-1", 7L, java.util.List.of(0.6f, 0.8f), "ViT-B-32/x")));
+        mvc.perform(post("/internal/media/features").header(INTERNAL_HEADER, INTERNAL_KEY)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"ids\":[\"m-1\"]}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].phash").value(7))
+            .andExpect(jsonPath("$[0].embedding.length()").value(2))
+            .andExpect(jsonPath("$[0].attachedTo").value("listing:p-1"));
+        mvc.perform(post("/internal/media/features").header(INTERNAL_HEADER, INTERNAL_KEY)
+                .contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void analysingSomeoneElsesPhotoIs403() throws Exception {
+        when(analyzer.analyzeFor("m-1", "seller-2")).thenThrow(ApiException.forbidden("This photo belongs to someone else"));
+        mvc.perform(post("/internal/media/m-1/analyze").header(INTERNAL_HEADER, INTERNAL_KEY)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"ownerId\":\"seller-2\"}"))
+            .andExpect(status().isForbidden());
+        mvc.perform(post("/internal/media/m-1/analyze").header(INTERNAL_HEADER, INTERNAL_KEY)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"ownerId\":\" \"}"))
             .andExpect(status().isBadRequest());
     }
 }

@@ -12,6 +12,8 @@ ContainerDb(garage, "Garage", "S3", "wovely-media: incoming/, media/")
 Container(imgproxy, "imgproxy", "Image server", "Signed renditions")
 Container(rabbit, "RabbitMQ", "wovely.media")
 ContainerDb(mongo, "MongoDB", "media")
+Container(vision, "Vision sidecar", "Python, CLIP", "POST /internal/embed")
+Container(search, "Search service", "Spring Boot", "Find by photo (PLAN 7.3)")
 
 Container_Boundary(media, "Media service :8084") {
   Component(api, "MediaController", "REST /api/media", "Upload tickets, confirm, read, delete")
@@ -22,7 +24,10 @@ Container_Boundary(media, "Media service :8084") {
   Component(urls, "ImgproxyUrls", "Service", "HMAC-SHA256 signed /img/ URLs: thumb, card, full")
   Component(store, "ObjectStore", "S3 client", "Pre-sign PUT (type + length signed), read, write, delete")
   Component(bootstrap, "StorageBootstrap", "Startup", "Lifecycle rule: incoming/ expires after 1 day")
-  Component(relay, "MediaEventRelay", "Scheduled", "Publishes outboxPending media with publisher confirms")
+  Component(relay, "MediaEventRelay", "Scheduled", "MediaReady + MediaAnalyzed (outbox) with publisher confirms")
+  Component(analyzer, "MediaAnalyzer", "Scheduled + service", "pHash + embedding for LISTING/LOOKUP photos; back-off; backfill; analyze on demand")
+  Component(phash, "PerceptualHash", "Pure Java", "64-bit DCT hash, exact box filter")
+  Component(visionClient, "VisionClient", "HTTP client", "Embedding or empty (never throws)")
 }
 
 Rel(gateway, api, "/api/media/**")
@@ -42,4 +47,11 @@ Rel(bootstrap, garage, "PutBucketLifecycle")
 Rel(relay, mongo, "Reads outboxPending, clears it")
 Rel(relay, rabbit, "MediaReady", "AMQP")
 Rel(imgproxy, garage, "Reads media/")
+Rel(search, internalApi, "features / {id}/analyze", "API key")
+Rel(internalApi, analyzer, "Features")
+Rel(analyzer, store, "Reads stored image")
+Rel(analyzer, phash, "Hash")
+Rel(analyzer, visionClient, "Embed")
+Rel(visionClient, vision, "POST /internal/embed", "API key")
+Rel(analyzer, mongo, "Guarded update + analyzedOutboxPending")
 @enduml

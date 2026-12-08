@@ -9,7 +9,7 @@ package "wovely-common\ncom.wovely.common" as Common {
   rectangle "error" as CErr
   rectangle "security" as CSec
   rectangle "web" as CWeb
-  rectangle "events\n(StockChanged, MediaReady, MediaRef)" as CEvt
+  rectangle "events\n(StockChanged, ProductChanged,\nMediaReady, MediaRef)" as CEvt
   rectangle "money\n(Money, MoneyMigration)" as CMoney
 }
 
@@ -17,11 +17,19 @@ rectangle "gateway\ncom.wovely.gateway" as Gateway
 
 package "media\ncom.wovely.media" as Media {
   rectangle "controllers" as MC
-  rectangle "services\n(MediaService, ImageSanitizer,\nImgproxyUrls)" as MS
+  rectangle "services\n(MediaService, ImageSanitizer, ImgproxyUrls,\nMediaAnalyzer, PerceptualHash, VisionClient)" as MS
   rectangle "storage\n(ObjectStore, S3Config)" as MSt
   rectangle "events\n(MediaEventRelay)" as MEv
   rectangle "repository" as MRp
   rectangle "models, payload" as MM
+}
+
+package "search\ncom.wovely.search" as Search {
+  rectangle "controllers" as SC
+  rectangle "services\n(SearchService, SearchQuery,\nReindexService)" as SS
+  rectangle "index\n(IndexManager, ListingWriter,\nOpenSearchHttp)" as SI
+  rectangle "messaging\n(IndexEventsListener)" as SMsg
+  rectangle "photos\n(PhotoIndex, PhotoLookupService,\nMediaFeaturesClient)" as SPh
 }
 
 package "wovely (core)\ncom.wovely.wovely" as Core {
@@ -72,6 +80,12 @@ Core ..> Common
 Products ..> Common
 Inventory ..> Common
 Media ..> Common
+Search ..> Common
+SC --> SS
+SS --> SI
+SMsg --> SI
+SMsg --> SPh
+SPh --> SI
 MC --> MS
 MS --> MSt
 MS --> MRp

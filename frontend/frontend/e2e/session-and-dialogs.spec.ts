@@ -138,6 +138,8 @@ test('Buy now goes to checkout and creates no order on its own', async ({ page }
 
 test('the catalog says so when the API is down, and shows no invented products', async ({ page }) => {
   await mockShop(page);
+  // search and its products fallback both down (PLAN.md 8.2)
+  await page.route(/\/api\/search(\?.*)?$/, (route) => route.fulfill({ status: 503, json: {} }));
   await page.route(/\/api\/products(\?.*)?$/, (route) => route.fulfill({ status: 503, json: {} }));
 
   await page.goto('/products');

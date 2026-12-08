@@ -26,6 +26,10 @@ public class ReviewController {
   @Autowired
   com.wovely.common.media.MediaClient media;
 
+  /** A new review changes the listing's rating in the search index (PLAN.md 8.2). */
+  @Autowired
+  com.wovely.products.messaging.ProductOutbox outbox;
+
   @GetMapping("/product/{productId}")
   public ResponseEntity<?> getProductReviews(@PathVariable String productId) {
     try {
@@ -82,7 +86,9 @@ public class ReviewController {
         .toList());
     toSave.setVerifiedPurchase(purchaseVerification.hasReceived(caller.userId(), review.productId()));
     try {
-      return new ResponseEntity<>(reviewRepository.save(toSave), HttpStatus.CREATED);
+      Review saved = reviewRepository.save(toSave);
+      outbox.touch(saved.getProductId());
+      return new ResponseEntity<>(saved, HttpStatus.CREATED);
     } catch (RuntimeException e) {
       media.release(ids, target);
       throw e;

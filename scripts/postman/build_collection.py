@@ -72,6 +72,7 @@ CORE = "{{baseUrlCore}}"
 PRODUCTS = "{{baseUrlProducts}}"
 INVENTORY = "{{baseUrlInventory}}"
 MEDIA = "{{baseUrlMedia}}"
+SEARCH = "{{baseUrlSearch}}"
 GATEWAY = "{{baseUrlGateway}}"
 WEB = "{{baseUrlWeb}}"
 JSON_OK = 'const body = pm.response.json();'
@@ -309,7 +310,7 @@ pm.collectionVariables.set("makerToken", pm.response.json().accessToken);"""),
         tests=f"""{status(200)}
 pm.test("profile matches seller", () => pm.expect(pm.response.json().username).to.eql("seller"));"""),
     req("Update own profile", "PUT", f"{CORE}/api/user/profile/{{{{sellerId}}}}", token="sellerToken",
-        body={"city": "Sibiu", "region": "Sibiu", "makerStory": "Weaving since 2010."},
+        body={"city": "Sibiu", "region": "Sibiu", "latitude": 45.7983, "longitude": 24.1256, "makerStory": "Weaving since 2010."},
         tests=status(200)),
     req("Buyer cannot read seller's private profile → 403 (PLAN 1.4)", "GET", f"{CORE}/api/user/profile/{{{{sellerId}}}}", token="buyerToken",
         tests=status(403)),
@@ -371,7 +372,7 @@ pm.test("hardening headers", () => {
   pm.expect(pm.response.headers.get("X-Frame-Options")).to.eql("DENY");
   pm.expect(pm.response.headers.get("Referrer-Policy")).to.eql("strict-origin-when-cross-origin");
   pm.expect(pm.response.headers.get("Cross-Origin-Opener-Policy")).to.eql("same-origin");
-  pm.expect(pm.response.headers.get("Permissions-Policy")).to.include("camera=()").and.include("geolocation=()");
+  pm.expect(pm.response.headers.get("Permissions-Policy")).to.include("camera=()").and.include("geolocation=(self)");
 });
 pm.test("the shell is never cached (its nonce is single-use)", () =>
   pm.expect(pm.response.headers.get("Cache-Control")).to.eql("no-store"));
@@ -438,7 +439,7 @@ pm.test("media's reason", () => pm.expect(pm.response.json().message).to.include
             "price": 42.5, "sellerId": "{{sellerId}}",
             "images": [{"mediaId": "{{listingPhotoId}}", "alt": "Willow basket on a linen cloth"}],
             "category": "{{rootCategoryName}}", "categoryPath": "{{rootCategoryName}}",
-            "materials": ["willow"], "city": "Sibiu", "region": "Sibiu",
+            "materials": ["willow"], "city": "Sibiu", "region": "Sibiu", "latitude": 45.7983, "longitude": 24.1256,
             "co2EmissionScore": "Low", "shippingMethod": "Carbon Neutral Courier",
             "isHandmade": True, "stockQuantity": 5, "lowStockThreshold": 2,
         },
@@ -540,7 +541,7 @@ pm.test("stock is 10", () => pm.expect(pm.response.json().stockQuantity).to.eql(
         body={
             "name": "QA Woven Basket", "description": "Updated description.", "price": 45.0,
             "category": "{{rootCategoryName}}", "categoryPath": "{{rootCategoryName}}",
-            "city": "Sibiu", "region": "Sibiu", "co2EmissionScore": "Low",
+            "city": "Sibiu", "region": "Sibiu", "latitude": 45.7983, "longitude": 24.1256, "co2EmissionScore": "Low",
             "shippingMethod": "Carbon Neutral Courier", "isHandmade": True, "lowStockThreshold": 2,
         },
         tests=f"""{status(200)}
@@ -576,7 +577,7 @@ pm.test("error body", () => pm.expect(pm.response.json()).to.include.keys("statu
         body={
             "name": "QA Woven Basket", "description": "Updated description.", "price": 45.0,
             "category": "{{rootCategoryName}}", "categoryPath": "{{rootCategoryName}}",
-            "city": "Sibiu", "region": "Sibiu", "co2EmissionScore": "High",
+            "city": "Sibiu", "region": "Sibiu", "latitude": 45.7983, "longitude": 24.1256, "co2EmissionScore": "High",
             "shippingMethod": "Express", "localPickup": True, "deliveryEmission": "STANDARD",
             "isHandmade": True, "lowStockThreshold": 2,
         },
@@ -1445,6 +1446,159 @@ pm.test("REPORT_RESOLVED, REPORT_DISMISSED and CHAT_LOG_VIEWED logged", () =>
         tests=status(403)),
 ])
 
+
+# --------------------------------------------------------------------------- Search (PLAN 8.2)
+
+def poll_search(query, until, label, tries=40):
+    """Test script: re-runs a search until `until(body)` holds. Events reach the index asynchronously
+    (products outbox → RabbitMQ → search → OpenSearch refresh), so a single request could race them."""
+    return f"""{status(200)}
+const want = (body) => {until};
+const poll = (left) => pm.sendRequest({{ url: pm.variables.replaceIn("{{{{baseUrlSearch}}}}/api/search?{query}"), method: "GET" }}, (err, res) => {{
+  const ok = !err && res.code === 200 && want(res.json());
+  if (ok || left === 0) {{
+    pm.test("{label}", () => pm.expect(ok, err ? String(err) : JSON.stringify(res.json()).slice(0, 400)).to.be.true);
+  }} else {{
+    setTimeout(() => poll(left - 1), 250);
+  }}
+}});
+if (!want(pm.response.json())) {{ poll({tries}); }} else {{ pm.test("{label}", () => pm.expect(true).to.be.true); }}"""
+
+HAS_PRODUCT = '(body.items || []).some(i => i.id === pm.collectionVariables.get("productId"))'
+
+
+LOOKUP_BODY = {"mediaId": "{{lookupPhotoId}}"}
+
+photo_lookup = [
+    req("A buyer cannot upload a lookup photo → 403 (PLAN 7.3)", "POST", f"{MEDIA}/api/media/uploads", token="buyerToken",
+        body={"purpose": "LOOKUP", "contentType": "image/jpeg", "sizeBytes": PHOTO_SIZE}, tests=status(403)),
+    *photo_upload("Seller snaps the listing's photo to find it (PLAN 7.3)", "sellerToken", "LOOKUP", "lookupPhoto"),
+    req("A lookup photo is private → 404 for anyone else", "GET", f"{MEDIA}/api/media/{{{{lookupPhotoId}}}}",
+        token="makerToken", tests=status(404)),
+    req("Find by photo without a token → 401", "POST", f"{GATEWAY}/api/search/photo-lookup", body=LOOKUP_BODY,
+        tests=status(401)),
+    req("Buyers cannot find by photo → 403", "POST", f"{SEARCH}/api/search/photo-lookup", token="buyerToken",
+        body=LOOKUP_BODY, tests=status(403)),
+    req("Another seller cannot search with this seller's photo → 403 (IDOR)", "POST", f"{SEARCH}/api/search/photo-lookup",
+        token="makerToken", body=LOOKUP_BODY, tests=status(403) + """
+pm.test("explains", () => pm.expect(pm.response.json().message).to.eql("This photo belongs to someone else"));"""),
+    req("Blank photo id → 400", "POST", f"{SEARCH}/api/search/photo-lookup", token="sellerToken",
+        body={"mediaId": " "}, tests=status(400)),
+    req("Unknown photo → 404", "POST", f"{SEARCH}/api/search/photo-lookup", token="sellerToken",
+        body={"mediaId": "000000000000000000000000"}, tests=status(404)),
+    req("Find by photo: the seller's own listing is found as the same picture (through the gateway)", "POST", f"{GATEWAY}/api/search/photo-lookup",
+        token="sellerToken", body=LOOKUP_BODY, tests=status(200) + """
+// the listing photo is analysed in the background (media job → MediaAnalyzed → search): poll until it is in
+const productId = pm.collectionVariables.get("productId");
+// several of the seller's listings may carry the very same picture (a tie at 100%): the listing must be among them
+const own = (b) => (b.matches || []).find(m => m.productId === productId);
+const first = (b) => !!own(b);
+const check = (b) => {
+  pm.test("own listing among the matches", () => pm.expect(first(b), JSON.stringify(b).slice(0, 400)).to.be.true);
+  pm.test("as the same picture (≥ 0.99), nothing ranked above it", () => {
+    pm.expect(own(b).similarity).to.be.at.least(0.99);
+    pm.expect(b.matches[0].similarity).to.be.at.most(own(b).similarity);
+  });
+  pm.test("matched by embedding (vision up) or pHash", () => pm.expect(b.method).to.be.oneOf(["EMBEDDING", "PHASH"]));
+  pm.test("price in RON and cents (PLAN 7.5)", () => pm.expect(Math.round(b.matches[0].price * 100)).to.eql(b.matches[0].priceCents));
+};
+const poll = (left) => pm.sendRequest({ url: pm.variables.replaceIn("{{baseUrlGateway}}/api/search/photo-lookup"), method: "POST",
+    header: { "Content-Type": "application/json", Authorization: "Bearer " + pm.collectionVariables.get("sellerToken") },
+    body: { mode: "raw", raw: JSON.stringify({ mediaId: pm.collectionVariables.get("lookupPhotoId") }) } }, (err, res) => {
+  const b = res && res.code === 200 ? res.json() : {};
+  if (first(b) || left === 0) { check(b); } else { setTimeout(() => poll(left - 1), 500); }
+});
+const body = pm.response.json();
+if (first(body)) { check(body); } else { poll(60); }"""),
+]
+
+search = folder("Search", "PLAN.md 8.2 — OpenSearch catalog search fed by ProductChanged / StockChanged events: typo "
+                "tolerance, facets, near me, autocomplete, admin reindex with alias swap. Public, read-only.", [
+    req("Approved listing reaches the index (typo: 'wovn baskt')", "GET", f"{SEARCH}/api/search?q=wovn%20baskt",
+        tests=poll_search("q=wovn%20baskt", HAS_PRODUCT, "the approved listing is found despite two typos") + """
+pm.test("result shape: total, page, items, facets", () => {
+  const b = pm.response.json();
+  pm.expect(b).to.include.keys("total", "page", "size", "sort", "items", "facets");
+  pm.expect(b.facets).to.include.keys("category", "materials", "deliveryEmission", "price", "rating");
+  pm.expect(b.sort).to.eql("relevance");
+});"""),
+    req("Search through the gateway: price in RON and cents, cover photo, no stock leak", "GET",
+        f"{GATEWAY}/api/search?q=woven%20basket&category={{{{rootCategoryParam}}}}",
+        pre='pm.variables.set("rootCategoryParam", encodeURIComponent(pm.collectionVariables.get("rootCategoryName")));',
+        tests=f"""{status(200)}
+{JSON_OK}
+const hit = body.items.find(i => i.id === pm.collectionVariables.get("productId"));
+pm.test("found under its category", () => pm.expect(hit).to.be.an("object"));
+pm.test("price and priceCents agree (PLAN 7.5)", () => pm.expect(Math.round(hit.price * 100)).to.eql(hit.priceCents));
+pm.test("cover image carries alt text and signed renditions (PLAN 7.2)", () => {{
+  pm.expect(hit.images[0].alt).to.be.a("string").and.not.empty;
+  pm.expect(hit.images[0].urls.card).to.match(/^[/]img[/]/);
+}});
+pm.test("only a stock flag, never the seller's stock count", () => {{
+  pm.expect(hit).to.have.property("inStock");
+  pm.expect(hit).to.not.have.property("stockQuantity");
+}});
+pm.test("category facet counts the listing", () =>
+  pm.expect(body.facets.category.map(b => b.value)).to.include(pm.collectionVariables.get("rootCategoryName")));"""),
+    req("Facet filter: material + low-emission delivery", "GET",
+        f"{SEARCH}/api/search?q=basket&material=willow&deliveryEmission=LOW&handmade=true",
+        tests=f"""{status(200)}
+{JSON_OK}
+pm.test("listing matches every filter", () => pm.expect(body.items.map(i => i.id)).to.include(pm.collectionVariables.get("productId")));
+pm.test("every hit is zero- or low-emission", () => body.items.forEach(i => pm.expect(i.deliveryEmission).to.be.oneOf(["ZERO", "LOW"])));
+pm.test("material facet still lists willow", () => pm.expect(body.facets.materials.map(b => b.value)).to.include("willow"));"""),
+    req("Zero-emission filter follows the listing's real delivery level", "GET", f"{SEARCH}/api/search?q=woven%20basket&deliveryEmission=ZERO",
+        tests=f"""{status(200)}
+const found = pm.response.json().items.map(i => i.id).includes(pm.collectionVariables.get("productId"));
+pm.sendRequest({{ url: pm.variables.replaceIn("{{{{baseUrlProducts}}}}/api/products/{{{{productId}}}}"), method: "GET" }}, (err, res) => {{
+  pm.test("in a ZERO-only search exactly when its delivery is ZERO (local pickup counts)", () =>
+    pm.expect(found).to.eql(res.json().deliveryEmission === "ZERO"));
+}});
+pm.test("every hit is zero-emission", () => pm.response.json().items.forEach(i => pm.expect(i.deliveryEmission).to.eql("ZERO")));"""),
+    req("Near Sibiu, sorted by distance", "GET", f"{SEARCH}/api/search?q=basket&near=45.79,24.15&radiusKm=50&sort=distance",
+        tests=f"""{status(200)}
+{JSON_OK}
+const hit = body.items.find(i => i.id === pm.collectionVariables.get("productId"));
+pm.test("the Sibiu listing is within 50 km", () => pm.expect(hit).to.be.an("object"));
+pm.test("hits carry their distance, nearest first", () => {{
+  const d = body.items.map(i => i.distanceKm);
+  d.forEach(x => pm.expect(x).to.be.a("number").and.at.most(50));
+  pm.expect(d).to.eql([...d].sort((a, b) => a - b));
+}});"""),
+    req("Autocomplete suggests the listing name", "GET", f"{SEARCH}/api/search/suggest?q=QA%20Wov",
+        tests=f"""{status(200)}
+pm.test("suggestion for the listing", () =>
+  pm.expect(pm.response.json().map(s => s.id)).to.include(pm.collectionVariables.get("productId")));"""),
+    req("radiusKm without near → 400", "GET", f"{SEARCH}/api/search?radiusKm=10",
+        tests=f"""{status(400)}
+pm.test("explains", () => pm.expect(pm.response.json().message).to.eql("radiusKm needs near=lat,lon"));"""),
+    req("near off the map → 400", "GET", f"{SEARCH}/api/search?near=95,10", tests=status(400)),
+    req("Page size over 100 → 400", "GET", f"{SEARCH}/api/search?size=1000", tests=status(400)),
+    req("Unknown sort → 400", "GET", f"{SEARCH}/api/search?sort=cheapest", tests=status(400)),
+    req("Reindex without a token → 401", "POST", f"{GATEWAY}/api/admin/search/reindex", tests=status(401)),
+    req("Seller cannot reindex → 403", "POST", f"{SEARCH}/api/admin/search/reindex", token="sellerToken", tests=status(403)),
+    req("Buyer cannot read reindex status → 403", "GET", f"{SEARCH}/api/admin/search/reindex", token="buyerToken",
+        tests=status(403)),
+    req("Internal reindex is not reachable through the gateway → 404", "POST", f"{GATEWAY}/internal/search/reindex",
+        tests=status(404)),
+    req("Internal reindex needs the service key → 401", "POST", f"{SEARCH}/internal/search/reindex", tests=status(401)),
+    req("Admin starts a reindex (alias swap, zero downtime)", "POST", f"{GATEWAY}/api/admin/search/reindex", token="adminToken",
+        tests=f"""{status(202, 409)}
+if (pm.response.code === 202) {{
+  pm.test("running", () => pm.expect(pm.response.json().state).to.eql("RUNNING"));
+}}"""),
+    req("Search keeps answering during and after the reindex", "GET", f"{SEARCH}/api/search?q=woven%20basket",
+        tests=poll_search("q=woven%20basket", HAS_PRODUCT, "the listing is in the new index too") + """
+const check = (left) => pm.sendRequest({ url: pm.variables.replaceIn("{{baseUrlSearch}}/api/admin/search/reindex"), method: "GET",
+    header: { Authorization: "Bearer " + pm.collectionVariables.get("adminToken") } }, (err, res) => {
+  const st = res && res.json().state;
+  if (st === "RUNNING" && left > 0) { setTimeout(() => check(left - 1), 250); return; }
+  pm.test("reindex finished (DONE)", () => pm.expect(st).to.eql("DONE"));
+});
+check(80);"""),
+    *photo_lookup,
+])
+
 # --------------------------------------------------------------------------- Cleanup
 
 cleanup = folder("Cleanup", "Archives the test product so repeated runs don't pile up catalog entries.", [
@@ -1458,12 +1612,14 @@ pm.sendRequest({{ url: pm.variables.replaceIn("{{{{baseUrlProducts}}}}/api/produ
 pm.test("not listed", () => pm.expect(pm.response.json().map(p => p.id)).to.not.include(pm.collectionVariables.get("productId")));"""),
     req("Archived product cannot be ordered → 400", "POST", f"{CORE}/api/orders", token="buyerToken",
         body=order_body_raw(1), tests=status(400)),
+    req("Archived listing leaves the search index (PLAN 8.2)", "GET", f"{SEARCH}/api/search?q=woven%20basket",
+        tests=poll_search("q=woven%20basket", "!" + HAS_PRODUCT, "the archived listing is no longer found")),
 ])
 
 # --------------------------------------------------------------------------- collections
 
 VARIABLES = [
-    "cspNonce", "makerToken", "listingPhotoId", "listingPhotoUploadUrl", "makerPhotoId", "makerPhotoUploadUrl", "newPhotoId", "newPhotoUploadUrl", "reviewPhotoId", "reviewPhotoUploadUrl", "workshopPhotoId", "workshopPhotoUploadUrl", "photoId", "photoUploadUrl", "photoThumb", "svgId", "svgUploadUrl", "refreshA", "refreshB", "refreshC", "refreshA2", "csrfA", "csrfB", "csrfC", "csrfA2",
+    "cspNonce", "lookupPhotoId", "lookupPhotoUploadUrl", "makerToken", "listingPhotoId", "listingPhotoUploadUrl", "makerPhotoId", "makerPhotoUploadUrl", "newPhotoId", "newPhotoUploadUrl", "reviewPhotoId", "reviewPhotoUploadUrl", "workshopPhotoId", "workshopPhotoUploadUrl", "photoId", "photoUploadUrl", "photoThumb", "svgId", "svgUploadUrl", "refreshA", "refreshB", "refreshC", "refreshA2", "csrfA", "csrfB", "csrfC", "csrfA2",
     "orderTamperedId",
     "adminToken", "adminId", "sellerToken", "sellerId", "buyerToken", "buyerId",
     "newUsername", "newEmail", "newUserToken", "newUserId", "garbageToken",
@@ -1582,10 +1738,11 @@ pm.test("workshop photo with description and renditions", () => {{
 
 main = collection(
     "Wovely API",
-    "End-to-end API scenario for the Wovely microservices (core :8081, products :8082, inventory :8083).\n"
+    "End-to-end API scenario for the Wovely microservices (core :8081, products :8082, inventory :8083, "
+    "media :8084, search :8085).\n"
     "Run the whole collection in order with an environment from postman/. Generated by "
     "scripts/postman/build_collection.py — edit that script, not this file.",
-    [auth, gateway, web, media, products, inventory, orders_buyer, orders_seller, admin, chat, reviews, returns, reports, cleanup],
+    [auth, gateway, web, media, products, search, inventory, orders_buyer, orders_seller, admin, chat, reviews, returns, reports, cleanup],
     "6f1e0a52-3c1b-4d47-9a8e-0b7a1c2d3e01",
 )
 
@@ -1599,7 +1756,7 @@ SEED_PRODUCTS = [
      "co2EmissionScore": "Low", "shippingMethod": "Carbon Neutral Courier", "stockQuantity": 15},
     {"name": "Woven Easter Basket", "description": "Purple hand-woven basket.", "price": 105.0,
      "photo": ("postman/fixtures/seed-basket.jpg", "Woven basket in weld yellow"), "category": "Art & Collectibles",
-     "categoryPath": "Art & Collectibles", "city": "Sibiu", "region": "Sibiu",
+     "categoryPath": "Art & Collectibles", "city": "Sibiu", "region": "Sibiu", "latitude": 45.7983, "longitude": 24.1256,
      "co2EmissionScore": "Low", "shippingMethod": "Standard", "stockQuantity": 9},
     {"name": "Hand-thrown Vase", "description": "Stoneware vase with natural glaze.", "price": 68.0,
      "photo": ("postman/fixtures/seed-vase.jpg", "Moss-green stoneware vase"), "category": "Home & Living",
@@ -1644,9 +1801,9 @@ seed["variable"] += [{"key": f"seedProduct{i}", "value": ""} for i in range(1, l
 
 ENVS = {
     "local": ("http://localhost:8081", "http://localhost:8082", "http://localhost:8083", "http://localhost:8090",
-              "http://localhost:4200", "http://localhost:8084"),
+              "http://localhost:4200", "http://localhost:8084", "http://localhost:8085"),
     "docker": ("http://wovely-backend:8081", "http://products:8082", "http://inventory:8083", "http://gateway:8090",
-               "http://frontend:80", "http://media:8084"),
+               "http://frontend:80", "http://media:8084", "http://search:8085"),
 }
 
 def env(name, urls):
@@ -1660,6 +1817,7 @@ def env(name, urls):
             {"key": "baseUrlGateway", "value": urls[3], "type": "default", "enabled": True},
             {"key": "baseUrlWeb", "value": urls[4], "type": "default", "enabled": True},
             {"key": "baseUrlMedia", "value": urls[5], "type": "default", "enabled": True},
+            {"key": "baseUrlSearch", "value": urls[6], "type": "default", "enabled": True},
         ],
         "_postman_variable_scope": "environment",
     }

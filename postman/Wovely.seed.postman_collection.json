@@ -546,7 +546,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"name\": \"Woven Easter Basket\",\n  \"description\": \"Purple hand-woven basket.\",\n  \"price\": 105.0,\n  \"category\": \"Art & Collectibles\",\n  \"categoryPath\": \"Art & Collectibles\",\n  \"city\": \"Sibiu\",\n  \"region\": \"Sibiu\",\n  \"co2EmissionScore\": \"Low\",\n  \"shippingMethod\": \"Standard\",\n  \"stockQuantity\": 9,\n  \"sellerId\": \"{{sellerId}}\",\n  \"isHandmade\": true,\n  \"lowStockThreshold\": 5,\n  \"images\": [\n    {\n      \"mediaId\": \"{{seedPhoto2Id}}\",\n      \"alt\": \"Woven basket in weld yellow\"\n    }\n  ]\n}",
+          "raw": "{\n  \"name\": \"Woven Easter Basket\",\n  \"description\": \"Purple hand-woven basket.\",\n  \"price\": 105.0,\n  \"category\": \"Art & Collectibles\",\n  \"categoryPath\": \"Art & Collectibles\",\n  \"city\": \"Sibiu\",\n  \"region\": \"Sibiu\",\n  \"latitude\": 45.7983,\n  \"longitude\": 24.1256,\n  \"co2EmissionScore\": \"Low\",\n  \"shippingMethod\": \"Standard\",\n  \"stockQuantity\": 9,\n  \"sellerId\": \"{{sellerId}}\",\n  \"isHandmade\": true,\n  \"lowStockThreshold\": 5,\n  \"images\": [\n    {\n      \"mediaId\": \"{{seedPhoto2Id}}\",\n      \"alt\": \"Woven basket in weld yellow\"\n    }\n  ]\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -955,6 +955,14 @@
   "variable": [
     {
       "key": "cspNonce",
+      "value": ""
+    },
+    {
+      "key": "lookupPhotoId",
+      "value": ""
+    },
+    {
+      "key": "lookupPhotoUploadUrl",
       "value": ""
     },
     {

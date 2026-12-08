@@ -1,0 +1,7 @@
+# Runtime, pinned (PLAN.md 7.3, ADR 0008). torch/torchvision come from the CPU-only index (see Dockerfile).
+fastapi==0.115.6
+uvicorn==0.34.0
+pydantic-settings==2.7.1
+open_clip_torch==2.29.0
+pillow==11.1.0
+numpy==2.2.1

@@ -166,6 +166,8 @@ services:
       MEDIA_PUBLIC_URL: ${MEDIA_PUBLIC_URL:-http://localhost:4200}
       IMGPROXY_KEY: ${IMGPROXY_KEY:?Set IMGPROXY_KEY in .env (see .env.example)}
       IMGPROXY_SALT: ${IMGPROXY_SALT:?Set IMGPROXY_SALT in .env (see .env.example)}
+      # embeddings for "find by photo"; not a dependency: without vision, photos get a pHash and are retried later
+      VISION_URL: http://vision:8000
     healthcheck:
       <<: *actuator-health
       test: ["CMD-SHELL", "wget -qO- http://localhost:8084/actuator/health | grep -q UP"]
@@ -173,6 +175,63 @@ services:
       wp2-project: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
       garage: { condition: service_healthy }
+    restart: unless-stopped
+
+  # Catalog search index (PLAN.md 8.2, ADR 0007). Internal network only (dev override publishes :9200 on
+  # 127.0.0.1); the security plugin is off because nothing outside the compose network can reach it.
+  opensearch:
+    image: opensearchproject/opensearch:3.10.1
+    container_name: wovely-opensearch
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: -Xms${OPENSEARCH_HEAP:-512m} -Xmx${OPENSEARCH_HEAP:-512m}
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile: { soft: 65536, hard: 65536 }
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 18
+      start_period: 40s
+    restart: unless-stopped
+
+  # CLIP image embeddings for "find by photo" (PLAN.md 7.3, ADR 0008). Internal only, service key, weights baked in.
+  vision:
+    build: { context: ./services/vision, target: runtime }
+    container_name: wovely-vision
+    environment:
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env (see .env.example)}
+      TORCH_THREADS: ${VISION_THREADS:-2}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health').status==200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 60s
+    restart: unless-stopped
+
+  search:
+    build: { context: ./backend, args: { SERVICE: search } }
+    container_name: wovely-search
+    ports:
+      - "127.0.0.1:8085:8085"
+    environment:
+      <<: [*backend-env, *rabbit-env]
+      OPENSEARCH_URL: http://opensearch:9200
+      PRODUCTS_SNAPSHOT_URL: http://products:8082/internal/products/snapshot
+      MEDIA_INTERNAL_URL: http://media:8084/internal/media
+    healthcheck:
+      <<: *actuator-health
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8085/actuator/health | grep -q UP"]
+    depends_on:
+      opensearch: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      # not products: the first index load retries until products answers, and events queue meanwhile
     restart: unless-stopped
 
   wovely-backend:
@@ -212,6 +271,7 @@ services:
       PRODUCTS_URL: http://products:8082
       INVENTORY_URL: http://inventory:8083
       MEDIA_URL: http://media:8084
+      SEARCH_URL: http://search:8085
     healthcheck:
       <<: *actuator-health
       test: ["CMD-SHELL", "wget -qO- http://localhost:8090/actuator/health | grep -q UP"]
@@ -239,3 +299,4 @@ volumes:
   rabbitmq_data:
   garage_meta:
   garage_data:
+  opensearch_data:

@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [wovely, products, inventory, media, gateway]
+        service: [wovely, products, inventory, media, search, gateway]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -37,6 +37,15 @@ jobs:
             backend/${{ matrix.service }}/target/failsafe-reports
             backend/${{ matrix.service }}/target/site/jacoco
           if-no-files-found: ignore
+
+  vision:
+    name: Vision sidecar (pytest in the image build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # the test stage runs pytest (API + the real baked CLIP model) and fails the build on a failing test
+      - name: pytest
+        run: docker build --target test -t wovely-vision:test services/vision
 
   frontend:
     name: Frontend
@@ -88,7 +97,7 @@ jobs:
             echo "IMGPROXY_SALT=$(openssl rand -hex 32)"
           } > .env
       - name: Start stack (waits for every healthcheck)
-        run: docker compose up -d --build --wait --wait-timeout 600 wp2-project redis rabbitmq garage imgproxy inventory products media wovely-backend gateway frontend
+        run: docker compose up -d --build --wait --wait-timeout 600 wp2-project redis rabbitmq garage imgproxy opensearch vision inventory products media search wovely-backend gateway frontend
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

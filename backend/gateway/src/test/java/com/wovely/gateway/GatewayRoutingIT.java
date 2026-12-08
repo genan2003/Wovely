@@ -35,6 +35,7 @@ class GatewayRoutingIT {
     static final MockWebServer CORE = start();
     static final MockWebServer PRODUCTS = start();
     static final MockWebServer INVENTORY = start();
+    static final MockWebServer SEARCH = start();
     @SuppressWarnings("resource")
     static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7.4.1-alpine").withExposedPorts(6379);
 
@@ -57,6 +58,8 @@ class GatewayRoutingIT {
         r.add("CORE_URL", () -> CORE.url("/").toString());
         r.add("PRODUCTS_URL", () -> PRODUCTS.url("/").toString());
         r.add("INVENTORY_URL", () -> INVENTORY.url("/").toString());
+        r.add("SEARCH_URL", () -> SEARCH.url("/").toString());
+        r.add("SEARCH_TIMEOUT", () -> "1s");
         r.add("JWT_SECRET", () -> SECRET);
         r.add("REDIS_HOST", REDIS::getHost);
         r.add("REDIS_PORT", () -> REDIS.getMappedPort(6379));
@@ -69,6 +72,7 @@ class GatewayRoutingIT {
         CORE.shutdown();
         PRODUCTS.shutdown();
         INVENTORY.shutdown();
+        SEARCH.shutdown();
         REDIS.stop();
     }
 
@@ -76,7 +80,7 @@ class GatewayRoutingIT {
 
     @BeforeEach
     void drain() throws Exception {
-        for (MockWebServer s : List.of(CORE, PRODUCTS, INVENTORY)) {
+        for (MockWebServer s : List.of(CORE, PRODUCTS, INVENTORY, SEARCH)) {
             while (s.takeRequest(10, TimeUnit.MILLISECONDS) != null) {
                 // discard requests left over from earlier tests
             }
@@ -180,5 +184,58 @@ class GatewayRoutingIT {
         CORE.enqueue(new MockResponse().setBody("{}"));
         client.post().uri("/api/auth/signin").header("X-Real-IP", "198.51.100.9").bodyValue("{}")
             .exchange().expectStatus().isOk(); // a different client has its own bucket
+    }
+
+    @Test
+    void searchRoutesToTheSearchService() throws Exception {
+        SEARCH.enqueue(new MockResponse().setBody("{\"total\":0}").addHeader("Content-Type", "application/json"));
+        client.get().uri("/api/search?q=pulover&material=wool").exchange().expectStatus().isOk()
+            .expectBody().jsonPath("$.total").isEqualTo(0);
+        assertThat(next(SEARCH).getPath()).isEqualTo("/api/search?q=pulover&material=wool");
+
+        SEARCH.enqueue(new MockResponse().setBody("[]"));
+        client.get().uri("/api/search/suggest?q=pu").exchange().expectStatus().isOk();
+        assertThat(next(SEARCH).getPath()).isEqualTo("/api/search/suggest?q=pu");
+
+        SEARCH.enqueue(new MockResponse().setResponseCode(202).setBody("{}"));
+        client.post().uri("/api/admin/search/reindex").header("Authorization", "Bearer " + token("admin-1", 60_000))
+            .exchange().expectStatus().isAccepted();
+        assertThat(next(SEARCH).getPath()).isEqualTo("/api/admin/search/reindex");
+        assertThat(next(CORE)).isNull();
+    }
+
+    @Test
+    void searchDownOrSlowFallsBackToProductsFast() throws Exception {
+        SEARCH.enqueue(new MockResponse().setResponseCode(503).setBody("{}"));
+        client.get().uri("/api/search?q=x").exchange()
+            .expectStatus().isEqualTo(503)
+            .expectHeader().valueEquals(SearchFallback.HEADER, "products")
+            .expectBody().jsonPath("$.message").isEqualTo("Search is temporarily unavailable");
+        next(SEARCH);
+
+        SEARCH.enqueue(new MockResponse().setBody("{}").setHeadersDelay(5, TimeUnit.SECONDS));
+        long started = System.currentTimeMillis();
+        client.get().uri("/api/search?q=slow").exchange()
+            .expectStatus().isEqualTo(503)
+            .expectHeader().valueEquals(SearchFallback.HEADER, "products");
+        assertThat(System.currentTimeMillis() - started).as("time limit, not the upstream delay").isLessThan(4_000);
+        next(SEARCH);
+    }
+
+    @Test
+    void photoLookupGoesToSearchWithoutTheProductsFallback() throws Exception {
+        SEARCH.enqueue(new MockResponse().setBody("{\"method\":\"EMBEDDING\",\"matches\":[]}").addHeader("Content-Type", "application/json"));
+        client.post().uri("/api/search/photo-lookup").header("Authorization", "Bearer " + token("seller-1", 60_000))
+            .bodyValue("{\"mediaId\":\"m-1\"}").header("Content-Type", "application/json")
+            .exchange().expectStatus().isOk().expectBody().jsonPath("$.method").isEqualTo("EMBEDDING");
+        assertThat(next(SEARCH).getPath()).isEqualTo("/api/search/photo-lookup");
+
+        SEARCH.enqueue(new MockResponse().setResponseCode(503).setBody("{\"message\":\"Photo search is temporarily unavailable\"}"));
+        client.post().uri("/api/search/photo-lookup").header("Authorization", "Bearer " + token("seller-1", 60_000))
+            .bodyValue("{\"mediaId\":\"m-1\"}").header("Content-Type", "application/json")
+            .exchange().expectStatus().isEqualTo(503)
+            .expectHeader().doesNotExist(SearchFallback.HEADER)
+            .expectBody().jsonPath("$.message").isEqualTo("Photo search is temporarily unavailable");
+        next(SEARCH);
     }
 }

@@ -1,0 +1,56 @@
+@startuml 07-components-search
+!include <C4/C4_Component>
+title Search service — components (C4 level 3)
+
+' Derived from: backend/search controllers/, services/, index/, messaging/, exception/; ADR 0007.
+LAYOUT_WITH_LEGEND()
+
+Container(gateway, "API gateway", "Spring Cloud Gateway", "Circuit breaker on /api/search/**")
+Container(products, "Products service", "Spring Boot", "GET /internal/products/snapshot")
+Container(rabbit, "RabbitMQ", "wovely.products, wovely.inventory", "search.product-changed / search.stock-changed (+ DLQs)")
+ContainerDb(opensearch, "OpenSearch", "3.10.1", "wovely-listings (live), wovely-listings-building, wovely-photos (k-NN)")
+Container(media, "Media service", "Spring Boot", "/internal/media features, analyze")
+
+Container_Boundary(search, "Search service :8085") {
+  Component(api, "SearchController", "REST /api/search", "Search with facets and near me; /suggest")
+  Component(reindexApi, "ReindexController", "REST", "/api/admin/search/reindex (ADMIN), /internal/search/reindex (API key)")
+  Component(query, "SearchQuery", "Value object", "Validates parameters (400), prices to cents, default sort")
+  Component(service, "SearchService", "Service", "Query DSL: fuzzy multi_match, post_filter + disjunctive aggregations, geo sort")
+  Component(listener, "IndexEventsListener", "@RabbitListener", "ProductChanged / StockChanged; malformed → DLQ")
+  Component(writer, "ListingWriter", "Component", "Version-guarded scripted upserts to every write target")
+  Component(reindex, "ReindexService", "Service", "Background load into a new index, then promote; first-start bootstrap")
+  Component(snapshot, "CatalogSnapshotClient", "HTTP client", "Pages through products' snapshot")
+  Component(indices, "IndexManager", "Component", "Creates indices, moves aliases atomically, drops stale builds")
+  Component(photoApi, "PhotoLookupController", "REST /api/search/photo-lookup", "Sellers only; seller from the JWT")
+  Component(lookup, "PhotoLookupService", "Service", "Filtered k-NN (own listings, same model) or pHash script; best photo per listing, top 5")
+  Component(photos, "PhotoIndex", "Component", "Membership (ProductChanged, versioned) + features (media); in place")
+  Component(featuresClient, "MediaFeaturesClient", "HTTP client", "features(ids), analyze(id, owner)")
+  Component(http, "OpenSearchHttp", "java.net.http", "JSON client; errors → OpenSearchException (503)")
+}
+
+Rel(gateway, api, "GET /api/search, /suggest")
+Rel(gateway, reindexApi, "/api/admin/search/reindex")
+Rel(api, query, "Builds")
+Rel(api, service, "Uses")
+Rel(reindexApi, reindex, "start / status")
+Rel(rabbit, listener, "Delivers", "AMQP")
+Rel(listener, writer, "apply(event)")
+Rel(reindex, snapshot, "page(after)")
+Rel(snapshot, products, "GET /internal/products/snapshot", "API key")
+Rel(reindex, writer, "load(index, page)")
+Rel(reindex, indices, "createIndex / setBuilding / promote")
+Rel(writer, indices, "writeTargets()")
+Rel(service, http, "_search on the alias")
+Rel(writer, http, "_bulk")
+Rel(indices, http, "_aliases, PUT index")
+Rel(http, opensearch, "HTTP/JSON")
+Rel(gateway, photoApi, "POST /api/search/photo-lookup (no fallback)")
+Rel(photoApi, lookup, "Uses")
+Rel(lookup, featuresClient, "analyze(photo, caller)")
+Rel(lookup, http, "knn / script_score, _mget listings")
+Rel(listener, photos, "ProductChanged, MediaAnalyzed")
+Rel(reindex, photos, "Replays snapshot pages")
+Rel(photos, featuresClient, "features(photoIds)")
+Rel(featuresClient, media, "/internal/media/**", "API key")
+Rel(photos, http, "_bulk, _update_by_query")
+@enduml

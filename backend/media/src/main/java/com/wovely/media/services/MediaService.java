@@ -26,6 +26,7 @@ import com.wovely.common.error.ApiException;
 import com.wovely.common.events.MediaRef;
 import com.wovely.common.security.JwtPrincipal;
 import com.wovely.media.config.MediaProperties;
+import com.wovely.media.models.EMediaPurpose;
 import com.wovely.media.models.EMediaStatus;
 import com.wovely.media.models.Media;
 import com.wovely.media.payload.CreateUploadRequest;
@@ -135,10 +136,10 @@ public class MediaService {
         store.write(key, clean.bytes(), clean.contentType());
         Media ready = mongo.findAndModify(
                 Query.query(where("_id").is(id).and("status").is(EMediaStatus.PENDING)),
-                new Update().set("status", EMediaStatus.READY).set("objectKey", key)
+                MediaAnalyzer.queueIfAnalysed(new Update().set("status", EMediaStatus.READY).set("objectKey", key)
                         .set("contentType", clean.contentType()).set("sizeBytes", (long) clean.bytes().length)
                         .set("width", clean.width()).set("height", clean.height()).set("sha256", sha256(clean.bytes()))
-                        .set("readyAt", clock.instant()).set("outboxPending", true),
+                        .set("readyAt", clock.instant()).set("outboxPending", true), media.getPurpose(), clock.instant()),
                 FindAndModifyOptions.options().returnNew(true), Media.class);
         store.delete(incoming);
         if (ready == null) {
@@ -209,6 +210,9 @@ public class MediaService {
      * 409 not ready or already used elsewhere. Attaching again to the same target is a no-op.
      */
     public List<MediaRef> attach(AttachRequest request) {
+        if (request.purpose() == EMediaPurpose.LOOKUP) {
+            throw ApiException.badRequest("Lookup photos are only for searching and can't be attached");
+        }
         if (request.ids().stream().distinct().count() != request.ids().size()) {
             throw ApiException.badRequest("The same photo is listed twice");
         }
@@ -291,10 +295,11 @@ public class MediaService {
         String key = MediaKeys.stored(media.getId(), clean.extension());
         store.write(key, clean.bytes(), clean.contentType());
         Media ready = mongo.findAndModify(Query.query(where("_id").is(media.getId())),
-                new Update().set("status", EMediaStatus.READY).set("objectKey", key)
+                MediaAnalyzer.queueIfAnalysed(new Update().set("status", EMediaStatus.READY).set("objectKey", key)
                         .set("contentType", clean.contentType()).set("sizeBytes", (long) clean.bytes().length)
                         .set("width", clean.width()).set("height", clean.height()).set("sha256", sha256(clean.bytes()))
                         .set("readyAt", now).set("outboxPending", true).set("attachedTo", request.attachedTo()),
+                        request.purpose(), now),
                 FindAndModifyOptions.options().returnNew(true), Media.class);
         log.info("Imported {} as media {} for {}", request.sourceUrl(), ready.getId(), request.attachedTo());
         return toRef(ready);
@@ -322,8 +327,21 @@ public class MediaService {
                 expired++;
             }
         }
+        // lookup photos (PLAN.md 7.3) are only for one search: gone after the same hour
+        List<Media> lookups = mongo.find(Query.query(where("status").is(EMediaStatus.READY)
+                .and("purpose").is(EMediaPurpose.LOOKUP).and("readyAt").lt(clock.instant().minus(props.pendingTtl())))
+                .limit(500), Media.class);
+        for (Media media : lookups) {
+            Media gone = mongo.findAndModify(Query.query(where("_id").is(media.getId()).and("status").is(EMediaStatus.READY)),
+                    new Update().set("status", EMediaStatus.DELETED).set("outboxPending", false).unset("analysisPending"),
+                    Media.class);
+            if (gone != null) {
+                store.delete(media.getObjectKey());
+                expired++;
+            }
+        }
         if (expired > 0) {
-            log.info("Expired {} unconfirmed upload(s)", expired);
+            log.info("Expired {} unconfirmed upload(s) and lookup photo(s)", expired);
         }
         return expired;
     }

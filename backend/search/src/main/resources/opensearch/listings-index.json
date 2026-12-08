@@ -1,0 +1,81 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "analysis": {
+      "filter": {
+        "en_possessive": { "type": "stemmer", "language": "possessive_english" },
+        "en_stop": { "type": "stop", "stopwords": "_english_" },
+        "en_stem": { "type": "stemmer", "language": "english" },
+        "ro_stop": { "type": "stop", "stopwords": "_romanian_" },
+        "ro_stem": { "type": "stemmer", "language": "romanian" }
+      },
+      "normalizer": {
+        "folded": { "type": "custom", "filter": ["lowercase", "asciifolding"] }
+      },
+      "analyzer": {
+        "folded": { "type": "custom", "tokenizer": "standard", "filter": ["lowercase", "asciifolding"] },
+        "wv_en": {
+          "type": "custom", "tokenizer": "standard",
+          "filter": ["en_possessive", "lowercase", "asciifolding", "en_stop", "en_stem"]
+        },
+        "wv_ro": {
+          "type": "custom", "tokenizer": "standard",
+          "filter": ["lowercase", "ro_stop", "ro_stem", "asciifolding"]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "productId": { "type": "keyword" },
+      "sellerId": { "type": "keyword" },
+      "version": { "type": "long" },
+      "status": { "type": "keyword" },
+      "forSale": { "type": "boolean" },
+      "name": {
+        "type": "text", "analyzer": "folded",
+        "fields": {
+          "en": { "type": "text", "analyzer": "wv_en" },
+          "ro": { "type": "text", "analyzer": "wv_ro" },
+          "suggest": { "type": "search_as_you_type", "analyzer": "folded" },
+          "sort": { "type": "keyword", "normalizer": "folded" }
+        }
+      },
+      "description": {
+        "type": "text", "analyzer": "folded",
+        "fields": {
+          "en": { "type": "text", "analyzer": "wv_en" },
+          "ro": { "type": "text", "analyzer": "wv_ro" }
+        }
+      },
+      "category": { "type": "keyword" },
+      "categoryPath": {
+        "type": "keyword",
+        "fields": { "text": { "type": "text", "analyzer": "folded" } }
+      },
+      "materials": {
+        "type": "keyword", "normalizer": "folded",
+        "fields": {
+          "text": { "type": "text", "analyzer": "folded" },
+          "ro": { "type": "text", "analyzer": "wv_ro" }
+        }
+      },
+      "city": { "type": "keyword", "normalizer": "folded" },
+      "region": { "type": "keyword", "normalizer": "folded" },
+      "location": { "type": "geo_point" },
+      "deliveryEmission": { "type": "keyword" },
+      "localPickup": { "type": "boolean" },
+      "handmade": { "type": "boolean" },
+      "priceCents": { "type": "long" },
+      "cover": { "type": "object", "enabled": false },
+      "ratingAverage": { "type": "float" },
+      "reviewCount": { "type": "integer" },
+      "listedAt": { "type": "date" },
+      "stockQuantity": { "type": "integer" },
+      "stockVersion": { "type": "long" },
+      "inStock": { "type": "boolean" }
+    }
+  }
+}

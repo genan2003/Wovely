@@ -1,5 +1,5 @@
 /** What an upload is for; the server checks it when the photo is attached (PLAN.md 8.1 / 7.2). */
-export type MediaPurpose = 'LISTING' | 'REVIEW' | 'AVATAR' | 'CHAT';
+export type MediaPurpose = 'LISTING' | 'REVIEW' | 'AVATAR' | 'CHAT' | 'LOOKUP';
 
 /** Signed, same-origin renditions served by imgproxy: thumb is a 320 px square crop, card ≤ 640, full ≤ 1600. */
 export interface ImageUrls {

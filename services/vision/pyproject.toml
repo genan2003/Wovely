@@ -1,0 +1,7 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "--cov=app", "--cov-report=term-missing", "--cov-fail-under=80"]
+markers = ["model: loads the real CLIP weights (slow, needs the baked image)"]
+
+[tool.coverage.run]
+omit = ["app/bake.py", "app/server.py"]

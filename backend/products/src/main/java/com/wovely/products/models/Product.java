@@ -65,6 +65,17 @@ public class Product {
   @com.fasterxml.jackson.annotation.JsonIgnore
   private Long stockVersion;
 
+  /**
+   * Outbox (PLAN.md 8.2): grows with every write of the listing and every new review; set together with
+   * {@link #outboxPending} by {@code ProductOutboxCallback} in the same document write. ProductEventRelay publishes
+   * pending listings as {@code ProductChanged} and clears the flag only if the version is still the one it sent.
+   */
+  @com.fasterxml.jackson.annotation.JsonIgnore
+  private Long contentVersion;
+  @Indexed(sparse = true)
+  @com.fasterxml.jackson.annotation.JsonIgnore
+  private Boolean outboxPending;
+
   public static final int DEFAULT_LOW_STOCK_THRESHOLD = 5;
 
   /**
@@ -281,6 +292,24 @@ public class Product {
 
   public void setStockVersion(Long stockVersion) {
     this.stockVersion = stockVersion;
+  }
+
+  @com.fasterxml.jackson.annotation.JsonIgnore
+  public Long getContentVersion() {
+    return contentVersion;
+  }
+
+  public void setContentVersion(Long contentVersion) {
+    this.contentVersion = contentVersion;
+  }
+
+  @com.fasterxml.jackson.annotation.JsonIgnore
+  public Boolean getOutboxPending() {
+    return outboxPending;
+  }
+
+  public void setOutboxPending(Boolean outboxPending) {
+    this.outboxPending = outboxPending;
   }
 
   public Boolean getLocalPickup() {

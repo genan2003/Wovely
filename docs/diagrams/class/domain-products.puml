@@ -23,6 +23,8 @@ class Product {
   stock read model
   stockQuantity, lowStockThreshold
   stockVersion : Long
+  contentVersion : Long  ‹outbox, PLAN 8.2›
+  outboxPending : Boolean
   --
   refreshDeliveryEmission()
 }

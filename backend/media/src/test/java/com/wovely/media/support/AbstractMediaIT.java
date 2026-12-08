@@ -75,7 +75,32 @@ public abstract class AbstractMediaIT {
             // the path prefix applies to the health endpoint too
             .waitingFor(Wait.forHttp("/img/health").forPort(8080).forStatusCode(200));
 
+    /**
+     * Stub of the vision sidecar (PLAN.md 7.3): answers {@code POST /internal/embed} with a fixed unit vector while
+     * {@link #VISION_UP} is true, 503 otherwise; records the internal keys it saw.
+     */
+    public static final java.util.concurrent.atomic.AtomicBoolean VISION_UP = new java.util.concurrent.atomic.AtomicBoolean(true);
+    public static final java.util.List<String> VISION_KEYS = new java.util.concurrent.CopyOnWriteArrayList<>();
+    static final com.sun.net.httpserver.HttpServer VISION;
+
     static {
+        try {
+            VISION = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+        VISION.createContext("/internal/embed", exchange -> {
+            VISION_KEYS.add(String.valueOf(exchange.getRequestHeaders().getFirst("X-Internal-Api-Key")));
+            exchange.getRequestBody().readAllBytes();
+            byte[] body = VISION_UP.get()
+                    ? "{\"model\":\"stub/clip\",\"dimensions\":2,\"embedding\":[0.6,0.8]}".getBytes()
+                    : "{\"detail\":\"down\"}".getBytes();
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(VISION_UP.get() ? 200 : 503, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        VISION.start();
         MONGO.start();
         RABBIT.start();
         GARAGE.start();
@@ -101,6 +126,7 @@ public abstract class AbstractMediaIT {
         registry.add("media.imgproxy.key", () -> IMGPROXY_KEY);
         registry.add("media.imgproxy.salt", () -> IMGPROXY_SALT);
         registry.add("media.storage.configure", () -> "true");
+        registry.add("media.analysis.vision-url", () -> "http://127.0.0.1:" + VISION.getAddress().getPort());
     }
 
     /** Garage reports healthy slightly before --default-bucket has created the bucket. */

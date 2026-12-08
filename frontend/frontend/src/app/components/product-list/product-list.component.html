@@ -1,7 +1,30 @@
 <section class="hero" aria-labelledby="catalog-title">
   <div class="hero__inner">
     <h1 id="catalog-title" class="wovely-title">Made by hand, sent with care</h1>
-    <p>Goods from independent makers. Filter by how they’re made and how cleanly they reach you.</p>
+    <p>Goods from independent makers. Search by what it is, what it’s made of, or who made it.</p>
+
+    <form class="seek" role="search" (submit)="$event.preventDefault(); submitSearch()">
+      <label class="visually-hidden" for="catalog-search">Search the catalog</label>
+      <div class="seek__field">
+        <i class="bi bi-search seek__icon" aria-hidden="true"></i>
+        <input id="catalog-search" type="search" class="seek__input" autocomplete="off" spellcheck="false"
+               placeholder="Wool jumper, clay mug, linen…" maxlength="200"
+               role="combobox" aria-autocomplete="list" aria-controls="catalog-suggestions"
+               [attr.aria-expanded]="suggestOpen()"
+               [attr.aria-activedescendant]="activeSuggestion() >= 0 ? 'suggestion-' + activeSuggestion() : null"
+               [value]="draft()" (input)="onType($any($event.target).value)" (keydown)="onSearchKey($event)"
+               (blur)="closeSuggestions()">
+        <button type="submit" class="seek__submit">Search</button>
+      </div>
+      <ul id="catalog-suggestions" class="seek__list" role="listbox" aria-label="Suggestions" [hidden]="!suggestOpen()">
+        @for (s of suggestions(); track s.id; let i = $index) {
+          <li role="option" [id]="'suggestion-' + i" [attr.aria-selected]="i === activeSuggestion()"
+              [class.is-active]="i === activeSuggestion()" (mousedown)="$event.preventDefault(); openSuggestion(s)">
+            {{ s.name }}
+          </li>
+        }
+      </ul>
+    </form>
   </div>
   <span class="wv-selvedge" aria-hidden="true"></span>
 </section>
@@ -11,63 +34,171 @@
     <button type="button" class="btn btn-outline-primary filters__toggle" aria-controls="filter-fields"
             [attr.aria-expanded]="filtersOpen()" (click)="filtersOpen.set(!filtersOpen())">
       <i class="bi bi-sliders" aria-hidden="true"></i> Filters
+      @if (activeFilters().length) { <span>({{ activeFilters().length }})</span> }
     </button>
 
-    <form id="filter-fields" class="filters__fields" [class.filters__fields--open]="filtersOpen()" (ngSubmit)="applyFilters()">
+    <div id="filter-fields" class="filters__fields" [class.filters__fields--open]="filtersOpen()">
+      @if (facets()?.category?.length) {
+        <fieldset>
+          <legend>Category</legend>
+          @for (b of facets()!.category; track b.value) {
+            <div class="form-check facet">
+              <input class="form-check-input" type="checkbox" [id]="'cat-' + $index"
+                     [checked]="state().categories.includes(b.value)" (change)="toggleIn('categories', b.value)">
+              <label class="form-check-label" [for]="'cat-' + $index">{{ b.value }}</label>
+              <span class="facet__count">{{ b.count }}</span>
+            </div>
+          }
+        </fieldset>
+      }
+
       <fieldset class="delivery-filter">
         <legend>Delivery</legend>
-        @for (opt of deliveryOptions; track opt.value) {
-          <div class="form-check">
+        @for (opt of delivery(); track opt.value) {
+          <div class="form-check facet">
             <input class="form-check-input" type="radio" name="deliveryEmission" [id]="'delivery-' + (opt.value || 'any')"
-                   [value]="opt.value" [(ngModel)]="filters.deliveryEmission" (change)="applyFilters()">
+                   [checked]="state().deliveryEmission === opt.value" (change)="update({ deliveryEmission: opt.value })">
             <label class="form-check-label" [for]="'delivery-' + (opt.value || 'any')">
               {{ opt.label }}
               @if (opt.hint) { <span class="delivery-hint">{{ opt.hint }}</span> }
             </label>
+            @if (opt.count !== null) { <span class="facet__count">{{ opt.count }}</span> }
           </div>
         }
         <div class="form-check mt-2">
-          <input class="form-check-input" type="checkbox" id="localPickup" name="localPickup"
-                 [(ngModel)]="filters.localPickup" (change)="applyFilters()">
+          <input class="form-check-input" type="checkbox" id="localPickup"
+                 [checked]="state().localPickup" (change)="update({ localPickup: !state().localPickup })">
           <label class="form-check-label" for="localPickup">Local pickup available</label>
         </div>
       </fieldset>
 
-      <fieldset>
-        <legend>Made</legend>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" id="handmade" name="isHandmade"
-                 [(ngModel)]="filters.isHandmade" (change)="applyFilters()">
-          <label class="form-check-label" for="handmade">Handcrafted only</label>
-        </div>
-      </fieldset>
-
-      <div>
-        <label class="form-label" for="filter-city">City or region</label>
-        <input id="filter-city" type="text" class="form-control" name="city" [(ngModel)]="filters.city">
-      </div>
+      @if (materials().length) {
+        <fieldset>
+          <legend>Material</legend>
+          @for (b of materials(); track b.value) {
+            <div class="form-check facet">
+              <input class="form-check-input" type="checkbox" [id]="'mat-' + $index"
+                     [checked]="state().materials.includes(b.value)" (change)="toggleIn('materials', b.value)">
+              <label class="form-check-label" [for]="'mat-' + $index">{{ b.value }}</label>
+              <span class="facet__count">{{ b.count }}</span>
+            </div>
+          }
+          @if (moreMaterials()) {
+            <button type="button" class="link-btn" [attr.aria-expanded]="materialsOpen()"
+                    (click)="materialsOpen.set(!materialsOpen())">
+              {{ materialsOpen() ? 'Show fewer' : 'Show all ' + facets()!.materials.length }}
+            </button>
+          }
+        </fieldset>
+      }
 
       <fieldset>
         <legend>Price, in RON</legend>
-        <div class="filters__range">
+        @for (r of facets()?.price ?? []; track r.key) {
+          @if (r.count || isPriceRange(r)) {
+            <div class="form-check facet">
+              <input class="form-check-input" type="checkbox" [id]="'price-' + $index"
+                     [checked]="isPriceRange(r)" (change)="choosePriceRange(r)">
+              <label class="form-check-label" [for]="'price-' + $index">{{ priceRangeLabel(r) }}</label>
+              <span class="facet__count">{{ r.count }}</span>
+            </div>
+          }
+        }
+        <form class="filters__range" (submit)="$event.preventDefault()">
           <div>
             <label class="visually-hidden" for="filter-min">Lowest price</label>
-            <input id="filter-min" type="number" min="0" class="form-control" placeholder="From" name="minPrice" [(ngModel)]="filters.minPrice">
+            <input #min id="filter-min" type="number" min="0" class="form-control" placeholder="From"
+                   [value]="state().minPrice ?? ''" (change)="applyNumber('minPrice', min.value)">
           </div>
           <div>
             <label class="visually-hidden" for="filter-max">Highest price</label>
-            <input id="filter-max" type="number" min="0" class="form-control" placeholder="To" name="maxPrice" [(ngModel)]="filters.maxPrice">
+            <input #max id="filter-max" type="number" min="0" class="form-control" placeholder="To"
+                   [value]="state().maxPrice ?? ''" (change)="applyNumber('maxPrice', max.value)">
           </div>
-        </div>
+        </form>
       </fieldset>
 
-      <button type="submit" class="btn btn-primary">Show results</button>
-    </form>
+      @if (facets()?.rating?.length) {
+        <fieldset>
+          <legend>Rating</legend>
+          @for (r of facets()!.rating; track r.key) {
+            <div class="form-check facet">
+              <input class="form-check-input" type="radio" name="minRating" [id]="'rating-' + $index"
+                     [checked]="state().minRating === ratingFloor(r)" (change)="update({ minRating: ratingFloor(r) })">
+              <label class="form-check-label" [for]="'rating-' + $index">{{ ratingFloor(r) }} stars and up</label>
+              <span class="facet__count">{{ r.count }}</span>
+            </div>
+          }
+        </fieldset>
+      }
+
+      <fieldset>
+        <legend>Made and kept</legend>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="handmade"
+                 [checked]="state().handmade" (change)="update({ handmade: !state().handmade })">
+          <label class="form-check-label" for="handmade">Handcrafted only</label>
+        </div>
+        @if (!fallback()) {
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="inStock"
+                   [checked]="state().inStock" (change)="update({ inStock: !state().inStock })">
+            <label class="form-check-label" for="inStock">In stock now</label>
+          </div>
+        }
+      </fieldset>
+
+      <form (submit)="$event.preventDefault(); applyCity(city.value)">
+        <label class="form-label" for="filter-city">City or region</label>
+        <input #city id="filter-city" type="text" class="form-control" [value]="state().city"
+               (change)="applyCity(city.value)">
+      </form>
+    </div>
   </aside>
 
   <section class="results" aria-label="Products" [attr.aria-busy]="loading()">
-    @if (filters.categoryPath) {
-      <p class="results__category">{{ filters.categoryPath }}</p>
+    <div class="results__bar">
+      <p class="results__count" role="status">
+        @if (!loading() && !loadFailed()) { {{ summary() }} }
+      </p>
+      <div class="results__tools">
+        <button type="button" class="btn btn-outline-primary btn-sm" [attr.aria-pressed]="!!state().near"
+                [disabled]="locating() || fallback()" (click)="nearMe()">
+          <i class="bi bi-geo-alt" aria-hidden="true"></i>
+          {{ locating() ? 'Finding you…' : 'Near me' }}
+        </button>
+        <label class="visually-hidden" for="catalog-sort">Sort by</label>
+        <select id="catalog-sort" class="form-select form-select-sm" [disabled]="fallback()"
+                (change)="setSort($any($event.target).value)">
+          @for (s of sorts; track s.value) {
+            @if (s.value !== 'distance' || state().near) {
+              <option [value]="s.value" [selected]="state().sort === s.value">{{ s.label }}</option>
+            }
+          }
+        </select>
+      </div>
+    </div>
+
+    @if (fallback()) {
+      <p class="results__note">
+        <i class="bi bi-info-circle" aria-hidden="true"></i>
+        Showing plain matches for now: spelling help, counts and “near me” are back shortly.
+      </p>
+    }
+
+    @if (activeFilters().length) {
+      <ul class="labels" aria-label="Active filters">
+        @for (f of activeFilters(); track f.label) {
+          <li>
+            <button type="button" class="sewn-label" (click)="update(f.remove)" [attr.aria-label]="'Remove filter: ' + f.label">
+              {{ f.label }} <i class="bi bi-x" aria-hidden="true"></i>
+            </button>
+          </li>
+        }
+        @if (activeFilters().length > 1) {
+          <li><button type="button" class="link-btn" (click)="clearAll()">Clear all</button></li>
+        }
+      </ul>
     }
 
     @if (loading()) {
@@ -84,58 +215,56 @@
     } @else if (loadFailed()) {
       <app-empty-state icon="bi-wifi-off" title="The catalog didn’t load"
                        message="Check your connection and try again.">
-        <button type="button" class="btn btn-primary" (click)="fetchProducts()">Try again</button>
+        <button type="button" class="btn btn-primary" (click)="fetch()">Try again</button>
       </app-empty-state>
-    } @else {
-      @for (product of products(); track product.id) {
-        @if ($first) {
-          <p class="visually-hidden" role="status">{{ products().length }} products</p>
-        }
-      } @empty {
-        @if (hasFilters()) {
-          <app-empty-state icon="bi-search" title="Nothing matches these filters"
-                           message="Try a wider price range or a different delivery option.">
-            <button type="button" class="btn btn-primary" (click)="clearFilters()">Clear filters</button>
-          </app-empty-state>
-        } @else {
-          <app-empty-state icon="bi-basket" title="No products yet"
-                           message="Makers’ work appears here once it’s approved. Check back soon." />
-        }
+    } @else if (!hits().length) {
+      @if (activeFilters().length) {
+        <app-empty-state icon="bi-search" title="Nothing matches this search"
+                         message="Remove a filter or try a broader word.">
+          <button type="button" class="btn btn-primary" (click)="clearAll()">Clear search and filters</button>
+        </app-empty-state>
+      } @else {
+        <app-empty-state icon="bi-basket" title="No products yet"
+                         message="Makers’ work appears here once it’s approved. Check back soon." />
       }
-
+    } @else {
       <div class="grid">
         <!-- tracked by cover too: NgOptimizedImage can't switch sources on an existing element -->
-        @for (product of products(); track product.id + ':' + (product.images?.[0]?.mediaId ?? '')) {
+        @for (hit of hits(); track hit.id + ':' + (hit.images[0]?.mediaId ?? '')) {
           <article class="product-card">
             <div class="product-card__media">
-              @if (product.images?.[0]; as cover) {
+              @if (hit.images[0]; as cover) {
                 <img [ngSrc]="cover.urls.card" [loaderParams]="{ urls: cover.urls }" fill ngSrcset="640w, 1600w"
                      sizes="(min-width: 1200px) 22vw, (min-width: 768px) 30vw, 50vw" alt="" appFallback>
               } @else {
                 <img src="placeholder-product.svg" alt="" loading="lazy" width="400" height="500">
               }
-              <app-emission-badge class="product-card__eco" [level]="emissionOf(product)" [compact]="true" />
+              <app-emission-badge class="product-card__eco" [level]="emissionOf(hit)" [compact]="true" />
             </div>
             <h2 class="product-title">
-              <a [routerLink]="['/products', product.id]">{{ product.name }}</a>
+              <a [routerLink]="['/products', hit.id]">{{ hit.name }}</a>
             </h2>
             <p class="product-card__maker">
-              {{ product.sellerName || 'Independent maker' }}
-              @if (product.city) { <span>in {{ product.city }}</span> }
+              {{ sellerName(hit) }}
+              @if (hit.city) { <span>in {{ hit.city }}</span> }
+              @if (hit.distanceKm !== null) { <span class="product-card__distance">· {{ hit.distanceKm | number: '1.0-1' }} km away</span> }
             </p>
-            @if (product.totalReviews) {
-              <app-rating [value]="product.averageRating ?? 0" [count]="product.totalReviews" />
+            @if (hit.totalReviews) {
+              <app-rating [value]="hit.averageRating" [count]="hit.totalReviews" />
+            }
+            @if (!hit.inStock && !fallback()) {
+              <p class="product-card__sold">Sold out for now</p>
             }
             <div class="product-card__foot">
-              <span class="product-price">{{ product.price | number: '1.2-2' }} RON</span>
+              <span class="product-price">{{ hit.price | number: '1.2-2' }} RON</span>
               <span class="product-card__actions">
-                <button type="button" class="icon-btn" (click)="toggleFavorite(product, $event)"
-                        [attr.aria-pressed]="favoriteService.isFavorite(product.id!)"
-                        [attr.aria-label]="'Favourite ' + product.name">
-                  <i class="bi" [class]="favoriteService.isFavorite(product.id!) ? 'bi-heart-fill' : 'bi-heart'" aria-hidden="true"></i>
+                <button type="button" class="icon-btn" (click)="toggleFavorite(hit, $event)"
+                        [attr.aria-pressed]="favoriteService.isFavorite(hit.id)"
+                        [attr.aria-label]="'Favourite ' + hit.name">
+                  <i class="bi" [class]="favoriteService.isFavorite(hit.id) ? 'bi-heart-fill' : 'bi-heart'" aria-hidden="true"></i>
                 </button>
-                <button type="button" class="icon-btn" (click)="addToCart(product, $event)"
-                        [attr.aria-label]="'Add ' + product.name + ' to cart'">
+                <button type="button" class="icon-btn" (click)="addToCart(hit, $event)" [disabled]="!hit.inStock && !fallback()"
+                        [attr.aria-label]="'Add ' + hit.name + ' to cart'">
                   <i class="bi bi-bag-plus" aria-hidden="true"></i>
                 </button>
               </span>
@@ -143,6 +272,16 @@
           </article>
         }
       </div>
+
+      @if (lastPage() > 0) {
+        <nav class="pager" aria-label="Pages">
+          <button type="button" class="btn btn-outline-primary" [disabled]="state().page === 0"
+                  (click)="goToPage(state().page - 1)">Previous</button>
+          <span>Page {{ state().page + 1 }} of {{ lastPage() + 1 }}</span>
+          <button type="button" class="btn btn-outline-primary" [disabled]="state().page >= lastPage()"
+                  (click)="goToPage(state().page + 1)">Next</button>
+        </nav>
+      }
     }
   </section>
 </div>

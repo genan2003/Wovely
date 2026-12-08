@@ -21,6 +21,7 @@ rectangle "Wovely" {
   usecase "Cancel an order" as Cancel
   usecase "Buy eco shipping label" as Label
   usecase "Record an off-platform sale" as Manual
+  usecase "Find a listing by photo or name" as FindPhoto
   usecase "Handle a return" as Return
   usecase "Answer buyers" as Chat
   usecase "Edit maker profile" as Profile
@@ -37,6 +38,7 @@ Seller --> EditOrder
 Seller --> Status
 Seller --> Cancel
 Seller --> Manual
+Manual .> FindPhoto : <<include>>
 Seller --> Return
 Seller --> Chat
 Seller --> Profile

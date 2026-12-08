@@ -31,6 +31,7 @@ class ReviewControllerTest extends SecuredWebMvcTest {
     @MockitoBean ReviewRepository reviewRepository;
     @MockitoBean com.wovely.common.media.MediaClient mediaClient;
     @MockitoBean com.wovely.products.clients.PurchaseVerificationClient purchaseVerification;
+    @MockitoBean com.wovely.products.messaging.ProductOutbox outbox;
 
     static final String REVIEW = """
         {"productId":"p-1","userId":"buyer-2","username":"Impostor","rating":5,"comment":"Great"}""";
@@ -52,6 +53,24 @@ class ReviewControllerTest extends SecuredWebMvcTest {
         verify(reviewRepository).save(saved.capture());
         assertThat(saved.getValue().getUserId()).isEqualTo(TestTokens.BUYER_ID);
         assertThat(saved.getValue().getUsername()).isEqualTo("testuser");
+    }
+
+    @Test
+    void newReviewRepublishesTheListingForSearch() throws Exception {
+        when(reviewRepository.save(any(Review.class))).thenAnswer(inv -> inv.getArgument(0));
+        mvc.perform(post("/api/reviews").header(AUTH, bearer(TestTokens.buyer()))
+                .contentType(MediaType.APPLICATION_JSON).content(REVIEW))
+            .andExpect(status().isCreated());
+        verify(outbox).touch("p-1");
+    }
+
+    @Test
+    void rejectedReviewDoesNotTouchTheListing() throws Exception {
+        when(reviewRepository.existsByProductIdAndUserId("p-1", TestTokens.BUYER_ID)).thenReturn(true);
+        mvc.perform(post("/api/reviews").header(AUTH, bearer(TestTokens.buyer()))
+                .contentType(MediaType.APPLICATION_JSON).content(REVIEW))
+            .andExpect(status().isConflict());
+        verify(outbox, never()).touch(any());
     }
 
     @Test

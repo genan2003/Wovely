@@ -114,6 +114,7 @@ package "products service" {
     images : embedded [{mediaId, alt, width, height, urls}]
     legacyImageUrl, imageMigrationError
     stockQuantity, stockVersion
+    contentVersion, outboxPending (ProductChanged outbox, PLAN 8.2)
     index (status, category)
     index (sellerId, status)
   }
@@ -137,7 +138,7 @@ package "media service" {
     * _id
     --
     * ownerId <<indexed>>
-    * purpose : LISTING | REVIEW | AVATAR | CHAT
+    * purpose : LISTING | REVIEW | AVATAR | CHAT | LOOKUP
     * status : PENDING | READY | REJECTED | EXPIRED | DELETED
     declaredContentType, declaredSizeBytes
     objectKey : media/<id>.<ext> (Garage)
@@ -148,6 +149,8 @@ package "media service" {
     importedFrom
     createdAt, uploadExpiresAt, readyAt
     outboxPending
+    phash : long, embedding : float[512], embeddingModel (PLAN 7.3)
+    analysisPending, nextAnalysisAt, analysisAttempts, analyzedOutboxPending
   }
 }
 

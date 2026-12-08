@@ -17,10 +17,13 @@ node "Docker host" {
   node "media\n:8084" as media
   database "garage\nv2.5.0 · S3 :3900" as garage
   node "imgproxy\nv4.0.24" as imgproxy
+  node "search\n:8085" as search
+  database "opensearch\n3.10.1 · :9200" as os
+  node "vision\nPython · :8000\n(internal only)" as vision
 }
 note right of gw
   Host ports: 4200 public;
-  8090, 8081-8084, 15672, 27017
+  8090, 8081-8085, 15672, 27017
   bound to 127.0.0.1 only (tooling)
 end note
 note top of fe
@@ -48,6 +51,13 @@ gw --> prod
 gw --> inv
 gw --> redis
 gw --> media
+gw --> search : /api/search (circuit breaker)
+search --> os : HTTP (internal network only)
+prod --> mq : ProductChanged
+mq --> search : ProductChanged, StockChanged
+search --> prod : /internal snapshot (reindex)
+media --> vision : /internal/embed
+search --> media : /internal/media features, analyze
 fe --> garage : /wovely-media/ (PUT only)
 fe --> imgproxy : /img/ (GET)
 media --> garage : S3

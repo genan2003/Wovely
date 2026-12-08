@@ -15,6 +15,7 @@ import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import com.wovely.common.events.MediaAnalyzed;
 import com.wovely.common.events.MediaReady;
 import com.wovely.media.models.EMediaStatus;
 import com.wovely.media.models.Media;
@@ -50,6 +51,38 @@ public class MediaEventRelay {
                 return;
             }
         }
+    }
+
+    /** {@code MediaAnalyzed} for attached photos whose features were just stored (PLAN.md 7.3). */
+    @Scheduled(fixedDelayString = "${media.outbox.poll-ms:500}")
+    public void publishAnalyzed() {
+        List<Media> pending = mongo.find(Query.query(where("analyzedOutboxPending").is(true)).limit(BATCH), Media.class);
+        for (Media media : pending) {
+            try {
+                publishAnalyzed(media);
+            } catch (RuntimeException e) {
+                log.warn("MediaAnalyzed for {} not published yet: {}", media.getId(), e.getMessage());
+                return;
+            }
+        }
+    }
+
+    void publishAnalyzed(Media media) {
+        boolean embedded = media.getEmbedding() != null && !media.getEmbedding().isEmpty();
+        MediaAnalyzed event = new MediaAnalyzed(media.getId(), media.getOwnerId(), media.getAttachedTo(), embedded,
+                Instant.now());
+        rabbit.invoke(ops -> {
+            ops.convertAndSend(MediaAnalyzed.EXCHANGE, MediaAnalyzed.ROUTING_KEY, event, m -> {
+                m.getMessageProperties().setMessageId(media.getId() + ":analyzed:" + embedded);
+                return m;
+            });
+            ops.waitForConfirmsOrDie(5_000);
+            return null;
+        });
+        // the flag is cleared only if nothing newer was stored meanwhile (an embedding after a pHash-only round)
+        mongo.updateFirst(Query.query(where("_id").is(media.getId()).and("analyzedOutboxPending").is(true)
+                .and("embeddingModel").is(media.getEmbeddingModel())), new Update().unset("analyzedOutboxPending"),
+                Media.class);
     }
 
     void publish(Media media) {

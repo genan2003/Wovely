@@ -1,6 +1,7 @@
 package com.wovely.media.models;
 
 import java.time.Instant;
+import java.util.List;
 
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
@@ -17,7 +18,9 @@ import org.springframework.data.mongodb.core.mapping.Document;
     @CompoundIndex(name = "owner_status", def = "{'ownerId': 1, 'status': 1}"),
     @CompoundIndex(name = "status_uploadExpiresAt", def = "{'status': 1, 'uploadExpiresAt': 1}"),
     @CompoundIndex(name = "outbox", def = "{'outboxPending': 1, 'readyAt': 1}", sparse = true),
-    @CompoundIndex(name = "import", def = "{'importedFrom': 1, 'attachedTo': 1}", sparse = true)
+    @CompoundIndex(name = "import", def = "{'importedFrom': 1, 'attachedTo': 1}", sparse = true),
+    @CompoundIndex(name = "analysis", def = "{'analysisPending': 1, 'nextAnalysisAt': 1}", sparse = true),
+    @CompoundIndex(name = "analyzed_outbox", def = "{'analyzedOutboxPending': 1}", sparse = true)
 })
 public class Media {
 
@@ -49,6 +52,19 @@ public class Media {
     private Instant uploadExpiresAt;
     private Instant readyAt;
     private Boolean outboxPending;
+
+    // Similarity features for "find by photo" (PLAN.md 7.3, ADR 0008); listing and lookup photos only.
+    /** 64-bit DCT perceptual hash of the stored image. */
+    private Long phash;
+    /** L2-normalised CLIP embedding from the vision sidecar; null while vision hasn't answered. */
+    private List<Float> embedding;
+    private String embeddingModel;
+    /** Set while features are missing; the analysis job picks it up at {@code nextAnalysisAt}. */
+    private Boolean analysisPending;
+    private Instant nextAnalysisAt;
+    private int analysisAttempts;
+    /** Outbox mark for {@code MediaAnalyzed}, written together with the features. */
+    private Boolean analyzedOutboxPending;
 
     public Media() {
     }
@@ -102,4 +118,18 @@ public class Media {
     public void setReadyAt(Instant readyAt) { this.readyAt = readyAt; }
     public Boolean getOutboxPending() { return outboxPending; }
     public void setOutboxPending(Boolean outboxPending) { this.outboxPending = outboxPending; }
+    public Long getPhash() { return phash; }
+    public void setPhash(Long phash) { this.phash = phash; }
+    public List<Float> getEmbedding() { return embedding; }
+    public void setEmbedding(List<Float> embedding) { this.embedding = embedding; }
+    public String getEmbeddingModel() { return embeddingModel; }
+    public void setEmbeddingModel(String embeddingModel) { this.embeddingModel = embeddingModel; }
+    public Boolean getAnalysisPending() { return analysisPending; }
+    public void setAnalysisPending(Boolean analysisPending) { this.analysisPending = analysisPending; }
+    public Instant getNextAnalysisAt() { return nextAnalysisAt; }
+    public void setNextAnalysisAt(Instant nextAnalysisAt) { this.nextAnalysisAt = nextAnalysisAt; }
+    public int getAnalysisAttempts() { return analysisAttempts; }
+    public void setAnalysisAttempts(int analysisAttempts) { this.analysisAttempts = analysisAttempts; }
+    public Boolean getAnalyzedOutboxPending() { return analyzedOutboxPending; }
+    public void setAnalyzedOutboxPending(Boolean analyzedOutboxPending) { this.analyzedOutboxPending = analyzedOutboxPending; }
 }
