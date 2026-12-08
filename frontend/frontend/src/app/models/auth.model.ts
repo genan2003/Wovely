@@ -6,6 +6,15 @@ export interface AuthUser {
   username: string;
   email: string;
   roles: Role[];
+  /** PLAN.md 9.1: false until the emailed link is used; checkout and new listings need it. */
+  emailVerified?: boolean;
+}
+
+/** Answer of POST /api/auth/verify-email. */
+export interface VerifyEmailResponse {
+  message: string;
+  emailVerified: boolean;
+  email: string;
 }
 
 /**

@@ -1,0 +1,34 @@
+<button #bell type="button" class="bell" [class.bell--open]="open()" [attr.aria-label]="label()"
+        aria-controls="bell-panel" [attr.aria-expanded]="open()" (click)="toggle()" (keydown)="onKeydown($event)">
+  <i class="bi bi-bell" aria-hidden="true"></i>
+  @if (unread() > 0) {
+    <span class="bell__count" aria-hidden="true">{{ unread() > 99 ? '99+' : unread() }}</span>
+  }
+</button>
+
+<span class="visually-hidden" aria-live="polite">
+  @if (latest(); as n) {
+    New notification: {{ n.title }}
+  }
+</span>
+
+@if (open()) {
+  <div id="bell-panel" class="bell__panel" role="region" aria-label="Latest notifications" (keydown)="onKeydown($event)">
+    <div class="bell__head">
+      <h2 class="bell__title">Notifications</h2>
+      @if (unread() > 0) {
+        <button type="button" class="bell__action" (click)="markAll()">Mark all as read</button>
+      }
+    </div>
+    @if (recent().length) {
+      <ul class="bell__list">
+        @for (n of recent(); track n.id) {
+          <li><app-notification-item [notification]="n" [compact]="true" (opened)="openEntry($event)" /></li>
+        }
+      </ul>
+    } @else {
+      <p class="bell__empty">Nothing new. Order updates, listing decisions and messages will show up here.</p>
+    }
+    <a routerLink="/notifications" class="bell__all" (click)="close(false)">See all notifications</a>
+  </div>
+}

@@ -11,6 +11,8 @@ export interface SessionUser {
   email?: string;
   roles: string[];
   accessToken?: string;
+  /** PLAN.md 9.1; omitted = verified, like accounts from before 9.1. */
+  emailVerified?: boolean;
 }
 
 const sessions = new WeakMap<Page, SessionUser>();
@@ -22,6 +24,12 @@ export async function restoreSession(page: Page, user: SessionUser): Promise<voi
   await page.addInitScript((csrf) => {
     document.cookie = `XSRF-TOKEN=${csrf}; path=/; SameSite=Strict`;
   }, E2E_CSRF);
+}
+
+/** Changes what the next refresh returns for this page's user (e.g. after the email is confirmed). */
+export function updateSession(page: Page, patch: Partial<SessionUser>): void {
+  const user = sessions.get(page);
+  if (user) sessions.set(page, { ...user, ...patch });
 }
 
 /** Answers the auth endpoints the way the server would for this page; false if the route isn't one of them. */

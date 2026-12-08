@@ -1,0 +1,37 @@
+<div class="container inbox">
+  <header class="inbox__head">
+    <h1 class="inbox__title">Notifications</h1>
+    <div class="inbox__actions">
+      @if (anyUnread()) {
+        <button type="button" class="btn btn-outline-primary btn-sm" (click)="markAll()">Mark all as read</button>
+      }
+      <a routerLink="/settings" fragment="notifications" class="inbox__settings">Notification settings</a>
+    </div>
+  </header>
+
+  @if (failed() && !entries().length) {
+    <app-empty-state icon="bi-cloud-slash" title="Notifications could not be loaded"
+                     message="Check your connection and reload the page." />
+  } @else if (!loading() && !entries().length) {
+    <app-empty-state icon="bi-bell" title="No notifications yet"
+                     message="Order updates, return decisions, listing reviews and new messages will appear here." />
+  } @else {
+    @for (group of groups(); track group.label) {
+      <section class="inbox__day" [attr.aria-labelledby]="'day-' + $index">
+        <h2 class="inbox__day-title" [id]="'day-' + $index">{{ group.label }}</h2>
+        <ul class="inbox__list">
+          @for (n of group.items; track n.id) {
+            <li><app-notification-item [notification]="n" (opened)="open($event)" /></li>
+          }
+        </ul>
+      </section>
+    }
+    @if (hasMore()) {
+      <div class="inbox__more">
+        <button type="button" class="btn btn-outline-primary" [disabled]="loading()" (click)="loadOlder()">
+          {{ loading() ? 'Loading…' : 'Show older' }}
+        </button>
+      </div>
+    }
+  }
+</div>

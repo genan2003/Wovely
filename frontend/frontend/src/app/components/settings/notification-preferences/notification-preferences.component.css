@@ -1,0 +1,25 @@
+:host { display: block; }
+
+.prefs__intro { color: var(--wv-ink-soft); margin-bottom: var(--wv-space-4); }
+.prefs__error { color: var(--wv-danger); }
+
+.prefs { width: 100%; border-collapse: collapse; }
+.prefs th, .prefs td { padding: var(--wv-space-3) var(--wv-space-2); border-bottom: 1px solid var(--wv-line); vertical-align: top; }
+.prefs thead th { color: var(--wv-ink-soft); font-size: var(--wv-text-sm); font-weight: 600; text-align: start; }
+.prefs tbody th { font-weight: 400; text-align: start; }
+.prefs__channel { width: 9rem; text-align: center; }
+.prefs thead .prefs__channel { text-align: center; }
+
+.prefs__label { display: block; font-weight: 600; }
+.prefs__hint { display: block; color: var(--wv-ink-soft); font-size: var(--wv-text-xs); line-height: 1.4; }
+.prefs__digest { display: grid; justify-items: center; gap: 0.15rem; }
+.prefs__digest label { font-size: var(--wv-text-sm); }
+
+.prefs__language { max-width: 20rem; margin-top: var(--wv-space-5); }
+
+.settings-actions { display: flex; justify-content: flex-end; margin-top: var(--wv-space-4); }
+
+@media (max-width: 30rem) {
+  .prefs__channel { width: 5.5rem; }
+  .prefs th, .prefs td { padding-inline: var(--wv-space-1); }
+}

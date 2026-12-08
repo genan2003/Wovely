@@ -84,6 +84,9 @@ public class ReturnService {
         toSave.setStatus(EReturnStatus.PICKED_UP.name());
         toSave.setTotalCents(returned.stream().mapToLong(OrderItem::lineTotalCents).reduce(0L, Math::addExact));
 
+        toSave.setId(new org.bson.types.ObjectId().toHexString()); // the event names it before the first save
+        announce(toSave, null, EReturnStatus.PICKED_UP, order.getBuyerId());
+
         orderRepository.save(order);
         ReturnRequest saved = returnRepository.save(toSave);
         auditService.record("RETURN_REQUESTED", saved.getId(), "Order " + order.getOrderNumber() + ", amount " + saved.getTotalAmount());
@@ -115,6 +118,8 @@ public class ReturnService {
             refund(ret);
         }
         ret.setStatus(next.name());
+        var me = com.wovely.wovely.security.OwnershipGuard.current();
+        announce(ret, current, next, me == null ? "system" : me.getId());
         ReturnRequest saved = returnRepository.save(ret);
         auditService.record("RETURN_STATUS_UPDATE", returnId, current + " -> " + next);
         return saved;
@@ -139,5 +144,16 @@ public class ReturnService {
             order.setUpdatedAt(new Date());
             orderRepository.save(order);
         });
+    }
+
+    /** Queues a ReturnStatusChanged in the return's own outbox: same save as the status (PLAN.md 8.3). */
+    private static void announce(ReturnRequest ret, EReturnStatus from, EReturnStatus to, String actorId) {
+        String eventId = java.util.UUID.randomUUID().toString();
+        var event = new com.wovely.common.events.ReturnStatusChanged(eventId, ret.getId(), ret.getOrderId(),
+                ret.getOrderNumber(), ret.getBuyerId(), ret.getSellerId(), from == null ? null : from.name(), to.name(),
+                actorId, java.time.Instant.now());
+        ret.getOutbox().add(com.wovely.common.events.outbox.OutboxEvent.of(
+                com.wovely.common.events.ReturnStatusChanged.EXCHANGE,
+                com.wovely.common.events.ReturnStatusChanged.ROUTING_KEY, eventId, event));
     }
 }

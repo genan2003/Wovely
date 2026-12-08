@@ -179,4 +179,33 @@ class ProductOutboxIT extends AbstractMongoIT {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[?(@.product.productId == '" + a.getId() + "')]").isEmpty());
     }
+
+    @Autowired com.wovely.products.services.ListingService listings;
+    @Autowired com.wovely.products.messaging.ModerationEventRelay moderationRelay;
+
+    @Test
+    void aModerationDecisionIsPublishedForTheSellerAndLeavesTheListing() throws Exception {
+        Queue decisions = new Queue("it.listing-moderated." + java.util.UUID.randomUUID(), true, false, false);
+        admin.declareQueue(decisions);
+        admin.declareBinding(BindingBuilder.bind(decisions).to(new TopicExchange(ProductChanged.EXCHANGE))
+                .with(com.wovely.common.events.ListingModerated.ROUTING_KEY));
+        try {
+            Product p = listing("Moderated mug");
+            p.setStatus("PENDING");
+            products.save(p);
+
+            listings.moderate(p.getId(), "NEEDS_CHANGES", "Add a photo of the base");
+            moderationRelay.publishPending();
+
+            org.springframework.amqp.core.Message m = rabbit.receive(decisions.getName(), 10_000);
+            assertThat(m).isNotNull();
+            String body = new String(m.getBody(), java.nio.charset.StandardCharsets.UTF_8);
+            assertThat(body).contains("\"status\":\"NEEDS_CHANGES\"").contains("Moderated mug")
+                    .contains("Add a photo of the base");
+            assertThat(m.getMessageProperties().getMessageId()).isNotBlank();
+            assertThat(products.findById(p.getId()).orElseThrow().getModerationOutbox()).isEmpty();
+        } finally {
+            admin.deleteQueue(decisions.getName());
+        }
+    }
 }

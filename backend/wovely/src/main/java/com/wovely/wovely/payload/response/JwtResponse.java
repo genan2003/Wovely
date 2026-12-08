@@ -10,6 +10,7 @@ public class JwtResponse {
     private String username;
     private String email;
     private List<String> roles;
+    private boolean emailVerified = true;
 
     public JwtResponse(String accessToken, String id, String username, String email, List<String> roles) {
         this.token = accessToken;
@@ -68,6 +69,15 @@ public class JwtResponse {
     }
 
     /** Access-token lifetime. The refresh token never appears in a body: it is an HttpOnly cookie (PLAN.md 11.2). */
+    public boolean isEmailVerified() {
+        return emailVerified;
+    }
+
+    public JwtResponse withEmailVerified(boolean emailVerified) {
+        this.emailVerified = emailVerified;
+        return this;
+    }
+
     public JwtResponse withExpiry(long expiresInMs) {
         this.expiresInMs = expiresInMs;
         return this;

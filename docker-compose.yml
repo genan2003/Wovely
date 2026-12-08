@@ -240,11 +240,14 @@ services:
     ports:
       - "127.0.0.1:8081:8081"
     environment:
-      <<: *backend-env
+      # RabbitMQ: notification events from the order/return/user/chat outbox (PLAN.md 8.3)
+      <<: [*backend-env, *rabbit-env]
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       PRODUCTS_API_URL: http://products:8082/api/products
       INVENTORY_INTERNAL_URL: http://inventory:8083/internal/inventory
       MEDIA_INTERNAL_URL: http://media:8084/internal/media
+      # Account emails: verification, reset, change of email (PLAN.md 9.1)
+      NOTIFICATIONS_INTERNAL_URL: http://notifications:8086/internal
       # Refresh-token cookie (PLAN.md 11.2); false only for plain-HTTP hosts other than localhost
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-true}
     healthcheck:
@@ -252,9 +255,53 @@ services:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health | grep -q UP"]
     depends_on:
       wp2-project: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
       products: { condition: service_healthy }
       inventory: { condition: service_healthy }
       media: { condition: service_healthy }
+    restart: unless-stopped
+
+  # SMTP sink for dev/CI (PLAN.md 8.3, ADR 0009): catches every email; web UI on http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    container_name: wovely-mailpit
+    ports:
+      - "127.0.0.1:8025:8025"
+    environment:
+      MP_MAX_MESSAGES: 5000
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+
+  notifications:
+    build: { context: ./backend, args: { SERVICE: notifications } }
+    container_name: wovely-notifications
+    ports:
+      - "127.0.0.1:8086:8086"
+    environment:
+      <<: [*backend-env, *rabbit-env]
+      CORE_URL: http://wovely-backend:8081
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:4200}
+      MAIL_FROM: ${MAIL_FROM:-Wovely <no-reply@wovely.local>}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_AUTH: ${SMTP_AUTH:-false}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
+    healthcheck:
+      <<: *actuator-health
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8086/actuator/health | grep -q UP"]
+    depends_on:
+      wp2-project: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      mailpit: { condition: service_healthy }
+      # not core: contact lookups retry with back-off, and events queue meanwhile
     restart: unless-stopped
 
   gateway:
@@ -272,6 +319,7 @@ services:
       INVENTORY_URL: http://inventory:8083
       MEDIA_URL: http://media:8084
       SEARCH_URL: http://search:8085
+      NOTIFICATIONS_URL: http://notifications:8086
     healthcheck:
       <<: *actuator-health
       test: ["CMD-SHELL", "wget -qO- http://localhost:8090/actuator/health | grep -q UP"]

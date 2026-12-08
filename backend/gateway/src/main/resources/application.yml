@@ -25,6 +25,20 @@ spring:
             # Services set their own CORS headers too; keep one copy
             - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials X-Correlation-Id, RETAIN_FIRST
           routes:
+            # Routes that send an email (PLAN.md 9.1): one request per client every 10 s (cost 10, refill 1/s), so
+            # nobody can mail-bomb an address or probe accounts by volume. Its own bucket, separate from sign-in.
+            - id: account-email
+              uri: ${CORE_URL:http://localhost:8081}
+              order: -1
+              predicates:
+                - Path=/api/auth/forgot-password,/api/user/me/verification-email,/api/user/me/email
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: ${ACCOUNT_EMAIL_RATE_PER_SEC:1}
+                    redis-rate-limiter.burstCapacity: ${ACCOUNT_EMAIL_BURST:10}
+                    redis-rate-limiter.requestedTokens: ${ACCOUNT_EMAIL_COST:10}
+                    key-resolver: "#{@userOrIpKeyResolver}"
             - id: auth
               uri: ${CORE_URL:http://localhost:8081}
               order: 0
@@ -95,6 +109,14 @@ spring:
               predicates:
                 - Path=/api/admin/search/**
               filters: *default-limit
+            # Notifications (PLAN.md 8.3, ADR 0009): inbox, preferences and the SSE stream. The stream is one long
+            # response (heartbeat every 25 s), so it counts once against the rate limit and has no response timeout.
+            - id: notifications
+              uri: ${NOTIFICATIONS_URL:http://localhost:8086}
+              order: 10
+              predicates:
+                - Path=/api/notifications,/api/notifications/**
+              filters: *default-limit
             - id: realtime
               uri: ${CORE_WS_URL:ws://localhost:8081}
               order: 10
@@ -127,6 +149,28 @@ wovely:
     jwtSecret: ${JWT_SECRET}
 
 management:
+  # Observability (PLAN.md 10.1, ADR 0012): the gateway is reactive and does not use wovely-common, so its share of
+  # ObservabilityDefaults lives here. Export only when OTEL_EXPORTER_OTLP_ENDPOINT is set.
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:1.0}
+    export:
+      enabled: ${OTEL_EXPORT_ENABLED:false}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318}/v1/traces
+  otlp:
+    metrics:
+      export:
+        enabled: ${OTEL_EXPORT_ENABLED:false}
+        url: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318}/v1/metrics
+        step: 15s
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
   endpoints:
     web:
       exposure:

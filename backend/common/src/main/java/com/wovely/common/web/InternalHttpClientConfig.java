@@ -22,8 +22,12 @@ public class InternalHttpClientConfig {
     @ConditionalOnMissingBean(RestTemplate.class)
     RestTemplate restTemplate(@Value("${wovely.internal.apiKey:}") String apiKey,
             @Value("${wovely.internal.connectTimeoutMs:2000}") long connectMs,
-            @Value("${wovely.internal.readTimeoutMs:5000}") long readMs) {
-        return internalClient(apiKey, connectMs, readMs);
+            @Value("${wovely.internal.readTimeoutMs:5000}") long readMs,
+            org.springframework.beans.factory.ObjectProvider<io.micrometer.observation.ObservationRegistry> observations) {
+        RestTemplate rt = internalClient(apiKey, connectMs, readMs);
+        // PLAN.md 10.1: a client span per call, and the W3C traceparent header so the callee joins the trace
+        observations.ifAvailable(rt::setObservationRegistry);
+        return rt;
     }
 
     /** An internal client with its own timeouts, for calls known to take longer (e.g. media imports). */

@@ -3,10 +3,25 @@
 title Account status (EAccountStatus)
 
 ' Derived from: wovely models/EAccountStatus, models/User#effectiveStatus, services/UserPenaltyService,
-' security/services/UserDetailsImpl#isAccountNonLocked, services/RefreshTokenService#revokeAll, services/UserQueryService
+' security/services/UserDetailsImpl#isAccountNonLocked, services/RefreshTokenService#revokeAll, services/UserQueryService,
+' User#isEmailVerified, AccountService (PLAN.md 9.1)
 hide empty description
 
 [*] --> ACTIVE : sign-up
+
+state ACTIVE {
+  [*] --> Unconfirmed : sign-up\n(emailVerified = false)
+  Unconfirmed --> Confirmed : emailed link used (24 h)\nor password reset from the inbox
+  Confirmed --> Confirmed : change of email confirmed\n(new address switches only then)
+  Unconfirmed : browse, chat, reviews
+  Unconfirmed : no checkout, no new listings (403)
+  Confirmed : everything
+}
+note left of ACTIVE
+  Accounts from before PLAN 9.1 have no flag
+  and count as Confirmed. The email state is
+  kept across SUSPENDED / BANNED and back.
+end note
 
 ACTIVE --> SUSPENDED : admin penalty\nsuspendDays 1..365 (required)
 ACTIVE --> BANNED : admin penalty

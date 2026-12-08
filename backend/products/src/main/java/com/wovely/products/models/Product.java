@@ -17,6 +17,10 @@ public class Product {
   @Id
   private String id;
 
+  /** Moderation decisions waiting for the relay, stored with the decision itself (PLAN.md 8.3, ADR 0009). */
+  @com.fasterxml.jackson.annotation.JsonIgnore
+  private java.util.List<com.wovely.common.events.outbox.OutboxEvent> moderationOutbox = new java.util.ArrayList<>();
+
   private String name;
   private String description;
   /** Price in whole RON cents — the only stored amount (PLAN.md 7.5); {@link #getPrice()} is its decimal view. */
@@ -357,5 +361,17 @@ public class Product {
 
   public boolean isOutOfStock() {
     return stockQuantity == null || stockQuantity == 0;
+  }
+
+  @com.fasterxml.jackson.annotation.JsonIgnore
+  public java.util.List<com.wovely.common.events.outbox.OutboxEvent> getModerationOutbox() {
+    if (moderationOutbox == null) {
+      moderationOutbox = new java.util.ArrayList<>();
+    }
+    return moderationOutbox;
+  }
+
+  public void setModerationOutbox(java.util.List<com.wovely.common.events.outbox.OutboxEvent> moderationOutbox) {
+    this.moderationOutbox = moderationOutbox == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(moderationOutbox);
   }
 }

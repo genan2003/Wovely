@@ -14,6 +14,21 @@ import org.springframework.web.client.RestTemplate;
 /** The shared client adds the internal key and forwards the correlation id (PLAN.md 4.3 / 4.6). */
 class InternalHttpClientConfigTest {
 
+    private static org.springframework.beans.factory.ObjectProvider<io.micrometer.observation.ObservationRegistry> none() {
+        return new org.springframework.beans.factory.support.StaticListableBeanFactory()
+            .getBeanProvider(io.micrometer.observation.ObservationRegistry.class);
+    }
+
+    @Test
+    void callsAreObservedSoTheTraceTravelsToTheCallee() {
+        var registry = io.micrometer.observation.ObservationRegistry.create();
+        var factory = new org.springframework.beans.factory.support.StaticListableBeanFactory();
+        factory.addBean("observationRegistry", registry);
+        RestTemplate rt = new InternalHttpClientConfig().restTemplate("k", 1000, 1000,
+            factory.getBeanProvider(io.micrometer.observation.ObservationRegistry.class));
+        org.assertj.core.api.Assertions.assertThat(rt.getObservationRegistry()).isSameAs(registry); // PLAN.md 10.1
+    }
+
     @AfterEach
     void clear() {
         MDC.clear();
@@ -21,7 +36,7 @@ class InternalHttpClientConfigTest {
 
     @Test
     void addsApiKeyAndCorrelationId() {
-        RestTemplate rt = new InternalHttpClientConfig().restTemplate("secret-key", 1000, 1000);
+        RestTemplate rt = new InternalHttpClientConfig().restTemplate("secret-key", 1000, 1000, none());
         MockRestServiceServer server = MockRestServiceServer.bindTo(rt).build();
         MDC.put(CorrelationId.MDC_KEY, "corr-12345678");
         server.expect(requestTo("http://svc/internal/x"))
@@ -34,7 +49,7 @@ class InternalHttpClientConfigTest {
 
     @Test
     void sendsNothingExtraWhenUnset() {
-        RestTemplate rt = new InternalHttpClientConfig().restTemplate("", 1000, 1000);
+        RestTemplate rt = new InternalHttpClientConfig().restTemplate("", 1000, 1000, none());
         MockRestServiceServer server = MockRestServiceServer.bindTo(rt).build();
         server.expect(requestTo("http://svc/x"))
             .andExpect(headerDoesNotExist("X-Internal-Api-Key"))

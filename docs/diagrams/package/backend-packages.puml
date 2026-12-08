@@ -9,7 +9,8 @@ package "wovely-common\ncom.wovely.common" as Common {
   rectangle "error" as CErr
   rectangle "security" as CSec
   rectangle "web" as CWeb
-  rectangle "events\n(StockChanged, ProductChanged,\nMediaReady, MediaRef)" as CEvt
+  rectangle "events\n(StockChanged, ProductChanged,\nMediaReady, MediaRef,\nOrderStatusChanged, ReturnStatusChanged,\nListingModerated, PenaltyApplied, MessageSent)" as CEvt
+  rectangle "events.outbox\n(OutboxEvent, EmbeddedOutboxRelay)" as COut
   rectangle "money\n(Money, MoneyMigration)" as CMoney
 }
 
@@ -32,11 +33,21 @@ package "search\ncom.wovely.search" as Search {
   rectangle "photos\n(PhotoIndex, PhotoLookupService,\nMediaFeaturesClient)" as SPh
 }
 
+package "notifications\ncom.wovely.notifications" as Notifications {
+  rectangle "controllers" as NC
+  rectangle "messaging\n(NotificationEventsListener)" as NMsg
+  rectangle "services\n(NotificationRouter, NotificationService,\nPreferencesService, InboxService,\nEmailSender, ChatDigestJob, MessageTexts)" as NS
+  rectangle "realtime\n(SseHub)" as NRt
+  rectangle "clients\n(UserContactClient)" as NCl
+  rectangle "repository, models, payload" as NRp
+}
+
 package "wovely (core)\ncom.wovely.wovely" as Core {
   rectangle "controllers" as WC
   rectangle "services" as WS
   rectangle "clients" as WCl
   rectangle "realtime" as WR
+  rectangle "messaging\n(CoreEventsConfig, CoreOutboxRelay)" as WMsg
   rectangle "repository" as WRp
   rectangle "models, payload" as WM
   rectangle "security" as WSec
@@ -81,6 +92,15 @@ Products ..> Common
 Inventory ..> Common
 Media ..> Common
 Search ..> Common
+Notifications ..> Common
+WMsg --> COut
+PMsg --> COut
+NC --> NS
+NC --> NRt
+NMsg --> NS
+NS --> NRt
+NS --> NCl
+NS --> NRp
 SC --> SS
 SS --> SI
 SMsg --> SI

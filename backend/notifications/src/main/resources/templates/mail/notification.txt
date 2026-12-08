@@ -1,0 +1,11 @@
+[(${greeting})],
+
+[(${title})]
+
+[(${body})]
+
+[(${cta})]: [(${link})]
+
+--
+[(${footer})]
+[# th:if="${settingsLink}"][(${settingsLink})][/]

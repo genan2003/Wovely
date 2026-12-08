@@ -344,6 +344,9 @@ public class OrderService {
      * All items must belong to one seller (the cart creates one order per seller).
      */
     public OrderDTO createOrder(CreateOrderRequest request, UserDetailsImpl buyer) {
+        if (!buyer.isEmailVerified()) { // PLAN.md 9.1
+            throw ApiException.forbidden("Confirm your email address before checking out");
+        }
         // Resolve the destination first: no address → 400 before any stock is touched.
         String shippingAddress = addressService.resolveForCheckout(buyer.getId(), request.getAddressId(),
                 request.getShippingAddress());
@@ -387,10 +390,10 @@ public class OrderService {
         order.setStatus(EOrderStatus.PENDING);
         order.setShippingAddress(shippingAddress);
         order.setCreatedAt(now);
-        order.recordStatusChange(change(null, EOrderStatus.PENDING, now, Actor.BUYER, null));
-        order.setUpdatedAt(now);
         order.setOrderNumber("ORD-" + System.currentTimeMillis() + "-"
                 + buyer.getId().substring(0, Math.min(4, buyer.getId().length())).toUpperCase());
+        order.recordStatusChange(change(null, EOrderStatus.PENDING, now, Actor.BUYER, null)); // + OrderStatusChanged
+        order.setUpdatedAt(now);
 
         // Deduct stock first; compensate already-deducted lines if any line fails
         List<OrderItem> reduced = new ArrayList<>();

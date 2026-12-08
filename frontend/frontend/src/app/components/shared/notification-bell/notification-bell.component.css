@@ -1,0 +1,78 @@
+:host { position: relative; display: inline-flex; }
+
+.bell {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  border-radius: var(--wv-radius-pill);
+  background: transparent;
+  color: var(--wv-ink);
+  font-size: 1.2rem;
+}
+.bell:hover, .bell--open { background: var(--wv-cloth-deep); }
+.bell:focus-visible { outline: 2px solid var(--wv-focus); outline-offset: 2px; }
+
+.bell__count {
+  position: absolute;
+  top: 0.1rem;
+  inset-inline-end: 0.05rem;
+  min-width: 1.15rem;
+  padding: 0 0.3rem;
+  border-radius: var(--wv-radius-pill);
+  background: var(--wv-danger);
+  color: var(--wv-on-danger);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.15rem;
+  text-align: center;
+}
+
+.bell__panel {
+  position: absolute;
+  top: calc(100% + var(--wv-space-2));
+  inset-inline-end: 0;
+  z-index: 1050;
+  width: min(24rem, calc(100vw - 2 * var(--wv-gutter)));
+  padding: var(--wv-space-3);
+  border: 1px solid var(--wv-line);
+  border-radius: var(--wv-radius-l);
+  background: var(--wv-surface);
+  box-shadow: var(--wv-shadow-2);
+}
+
+.bell__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--wv-space-3);
+  padding: var(--wv-space-1) var(--wv-space-2) var(--wv-space-3);
+  border-bottom: 2px dashed var(--wv-line);
+}
+.bell__title { margin: 0; font-family: var(--wv-font-display); font-size: var(--wv-text-lg); font-weight: 400; }
+
+.bell__action, .bell__all {
+  border: 0;
+  background: none;
+  color: var(--wv-primary);
+  font: inherit;
+  font-size: var(--wv-text-sm);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.bell__action:hover, .bell__all:hover { color: var(--wv-primary-hover); }
+.bell__action:focus-visible, .bell__all:focus-visible { outline: 2px solid var(--wv-focus); outline-offset: 2px; }
+
+.bell__list { display: grid; gap: var(--wv-space-1); margin: var(--wv-space-2) 0; padding: 0; list-style: none; }
+.bell__empty { margin: var(--wv-space-4) var(--wv-space-2); color: var(--wv-ink-soft); font-size: var(--wv-text-sm); }
+.bell__all { display: block; padding: var(--wv-space-2); text-align: center; }
+
+@media (max-width: 24rem) {
+  .bell { width: 2.25rem; }
+}
+
+@media (max-width: 30rem) {
+  .bell__panel { position: fixed; top: 4rem; inset-inline: var(--wv-space-3); width: auto; }
+}

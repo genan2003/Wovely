@@ -9,6 +9,10 @@ import java.util.List;
 public class ReturnRequest {
     @Id
     private String id;
+
+    /** Notification events written with this document and published by the outbox relay (PLAN.md 8.3, ADR 0009). */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private java.util.List<com.wovely.common.events.outbox.OutboxEvent> outbox = new java.util.ArrayList<>();
     private String orderId;
     private String orderNumber;
     private String buyerId;
@@ -52,4 +56,16 @@ public class ReturnRequest {
     public void setTotalCents(Long totalCents) { this.totalCents = totalCents; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public java.util.List<com.wovely.common.events.outbox.OutboxEvent> getOutbox() {
+        if (outbox == null) {
+            outbox = new java.util.ArrayList<>();
+        }
+        return outbox;
+    }
+
+    public void setOutbox(java.util.List<com.wovely.common.events.outbox.OutboxEvent> outbox) {
+        this.outbox = outbox == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(outbox);
+    }
 }

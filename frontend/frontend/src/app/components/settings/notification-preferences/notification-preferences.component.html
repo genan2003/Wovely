@@ -1,0 +1,68 @@
+<h2 id="notifications-title">Notifications</h2>
+<p class="prefs__intro">Choose what Wovely tells you about, and where.</p>
+
+@if (failed()) {
+  <p class="prefs__error" role="alert">Your notification settings could not be loaded. Reload the page to try again.</p>
+} @else {
+  <form [formGroup]="form" (ngSubmit)="save()" aria-labelledby="notifications-title" [attr.aria-busy]="!loaded()">
+    <table class="prefs">
+      <caption class="visually-hidden">Where each kind of notification is delivered</caption>
+      <thead>
+        <tr>
+          <th scope="col">Kind</th>
+          <th scope="col" class="prefs__channel">In the app</th>
+          <th scope="col" class="prefs__channel">By email</th>
+        </tr>
+      </thead>
+      <tbody formGroupName="channels">
+        @for (row of rows; track row.type) {
+          @if (!row.sellerOnly || seller()) {
+            <tr>
+              <th scope="row">
+                <span class="prefs__label">{{ row.label }}</span>
+                <span class="prefs__hint">{{ row.hint }}</span>
+              </th>
+              <td class="prefs__channel">
+                <input type="checkbox" class="form-check-input" [id]="'pref-' + row.type + '-IN_APP'"
+                       [formControlName]="key(row.type, 'IN_APP')"
+                       [attr.aria-label]="row.label + ' in the app'">
+              </td>
+              <td class="prefs__channel">
+                @if (row.type === 'CHAT') {
+                  <span class="prefs__digest" [formGroup]="form">
+                    <input type="checkbox" class="form-check-input" id="pref-chat-digest" formControlName="chatDigest"
+                           aria-describedby="pref-chat-digest-hint">
+                    <label for="pref-chat-digest">Hourly digest</label>
+                    <span class="prefs__hint" id="pref-chat-digest-hint">Unread messages only</span>
+                  </span>
+                } @else {
+                  <input type="checkbox" class="form-check-input" [id]="'pref-' + row.type + '-EMAIL'"
+                         [formControlName]="key(row.type, 'EMAIL')"
+                         [attr.aria-label]="row.label + ' by email'"
+                         [attr.aria-describedby]="isLocked(row.type) ? 'pref-locked-' + row.type : null">
+                  @if (isLocked(row.type)) {
+                    <span class="prefs__hint" [id]="'pref-locked-' + row.type">Always on: you need these even when you can't sign in</span>
+                  }
+                }
+              </td>
+            </tr>
+          }
+        }
+      </tbody>
+    </table>
+
+    <div class="prefs__language">
+      <label for="pref-language" class="form-label">Email and notification language</label>
+      <select id="pref-language" class="form-select" formControlName="language">
+        <option value="ro">Română</option>
+        <option value="en">English</option>
+      </select>
+    </div>
+
+    <div class="settings-actions">
+      <button type="submit" class="btn btn-primary" [disabled]="!loaded() || saving()">
+        {{ saving() ? 'Saving…' : 'Save notification settings' }}
+      </button>
+    </div>
+  </form>
+}

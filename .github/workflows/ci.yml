@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [wovely, products, inventory, media, search, gateway]
+        service: [wovely, products, inventory, media, search, notifications, gateway]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -97,7 +97,7 @@ jobs:
             echo "IMGPROXY_SALT=$(openssl rand -hex 32)"
           } > .env
       - name: Start stack (waits for every healthcheck)
-        run: docker compose up -d --build --wait --wait-timeout 600 wp2-project redis rabbitmq garage imgproxy opensearch vision inventory products media search wovely-backend gateway frontend
+        run: docker compose up -d --build --wait --wait-timeout 600 wp2-project redis rabbitmq garage imgproxy opensearch vision mailpit inventory products media search wovely-backend notifications gateway frontend
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

@@ -1,5 +1,5 @@
 # Local development only: publishes the infrastructure ports so services can run on the host.
-#   make infra   starts MongoDB, Redis, RabbitMQ, Garage, imgproxy, OpenSearch and vision with these ports on 127.0.0.1
+#   make infra   starts MongoDB, Redis, RabbitMQ, Garage, imgproxy, OpenSearch, vision and Mailpit with these ports on 127.0.0.1
 services:
   redis:
     ports:
@@ -20,3 +20,6 @@ services:
   imgproxy:
     ports:
       - "127.0.0.1:8088:8080"   # ng serve proxies /img here
+  mailpit:
+    ports:
+      - "127.0.0.1:1025:1025"   # SMTP for the notifications service on the host (SMTP_PORT default); UI stays on :8025

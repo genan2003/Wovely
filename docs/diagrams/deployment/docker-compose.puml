@@ -20,10 +20,12 @@ node "Docker host" {
   node "search\n:8085" as search
   database "opensearch\n3.10.1 · :9200" as os
   node "vision\nPython · :8000\n(internal only)" as vision
+  node "notifications\n:8086" as notif
+  node "mailpit\nv1.34.1 · SMTP :1025\nUI :8025" as mailpit
 }
 note right of gw
   Host ports: 4200 public;
-  8090, 8081-8085, 15672, 27017
+  8090, 8081-8086, 8025, 15672, 27017
   bound to 127.0.0.1 only (tooling)
 end note
 note top of fe
@@ -45,7 +47,7 @@ note bottom of core
 end note
 
 Browser --> fe : http://localhost:4200
-fe --> gw : /api, /ws (proxy)
+fe --> gw : /api, /ws (proxy;\n/api/notifications/stream unbuffered)
 gw --> core
 gw --> prod
 gw --> inv
@@ -68,6 +70,13 @@ core --> inv : /internal
 prod --> inv : /internal
 inv --> mq : StockChanged
 mq --> prod : consume
+gw --> notif : /api/notifications (SSE)
+core --> mq : order/return/penalty/chat events
+prod --> mq : ListingModerated
+mq --> notif : notification events
+notif --> core : /internal/users/{id}/contact
+notif --> mailpit : SMTP
+notif --> mongo
 core --> mongo
 prod --> mongo
 inv --> mongo

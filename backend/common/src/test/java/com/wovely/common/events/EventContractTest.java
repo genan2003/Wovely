@@ -39,7 +39,15 @@ class EventContractTest {
                 new Object[] { "ProductChanged", new ProductChanged("p-1", "s-1", 9, "APPROVED", "Pulover", "Lana",
                         "Clothing", "Clothing > Women", List.of("wool"), "Sibiu", "Sibiu", 45.79, 24.15, "ZERO", true,
                         true, 15_000, new ProductChanged.Cover("m-1", "A jumper", 800, 1000, Map.of("card", "/img/c")),
-                        4.5, 2, now, now) });
+                        4.5, 2, now, now) },
+                new Object[] { "OrderStatusChanged", new OrderStatusChanged("e-1", "o-1", "WOV-1", "b-1", "s-1",
+                        "PROCESSING", "SHIPPED", "SELLER", "s-1", "Packed", now) },
+                new Object[] { "ReturnStatusChanged", new ReturnStatusChanged("e-2", "r-1", "o-1", "WOV-1", "b-1",
+                        "s-1", "REQUESTED", "APPROVED", "s-1", now) },
+                new Object[] { "ListingModerated", new ListingModerated("e-3", "p-1", "Pulover", "s-1", "REJECTED",
+                        "Blurry photos", now) },
+                new Object[] { "PenaltyApplied", new PenaltyApplied("e-4", "u-1", "STATUS", "SUSPENDED", 1, now, now) },
+                new Object[] { "MessageSent", new MessageSent("e-5", "m-1", "b-1", "ana", "s-1", "p-1", "Hello", now) });
     }
 
     @SuppressWarnings("unchecked")

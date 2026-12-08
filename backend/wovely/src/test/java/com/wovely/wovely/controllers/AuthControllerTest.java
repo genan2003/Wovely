@@ -2,6 +2,7 @@ package com.wovely.wovely.controllers;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -48,6 +49,9 @@ class AuthControllerTest extends SecuredWebMvcTest {
 
     @MockitoBean
     RefreshTokenService refreshTokenService;
+
+    @MockitoBean
+    com.wovely.wovely.services.AccountService accountService;
 
     @BeforeEach
     void roles() {
@@ -242,5 +246,70 @@ class AuthControllerTest extends SecuredWebMvcTest {
             .andExpect(status().isForbidden())
             .andReturn();
         assertThat(setCookies(result)).isEmpty();
+    }
+
+    // ---------------------------------------------------------------- PLAN.md 9.1
+
+    @Test
+    void signupCreatesAnUnverifiedAccountAndSendsTheLink() throws Exception {
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content(signup(null)))
+            .andExpect(status().isOk());
+        ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).save(saved.capture());
+        org.assertj.core.api.Assertions.assertThat(saved.getValue().isEmailVerified()).isFalse();
+        verify(accountService).sendVerification(saved.getValue());
+    }
+
+    @Test
+    void forgotPasswordAnswersTheSameForKnownAndUnknownAddresses() throws Exception {
+        String known = mvc.perform(post("/api/auth/forgot-password").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"testuser@wovely.test\"}"))
+            .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
+        String unknown = mvc.perform(post("/api/auth/forgot-password").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"ghost@wovely.test\"}"))
+            .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(known).isEqualTo(unknown);
+        verify(accountService).forgotPassword("testuser@wovely.test");
+        verify(accountService).forgotPassword("ghost@wovely.test");
+    }
+
+    @Test
+    void forgotPasswordNeedsAnEmailShapedAddress() throws Exception {
+        mvc.perform(post("/api/auth/forgot-password").contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"nope\"}"))
+            .andExpect(status().isBadRequest());
+        verify(accountService, never()).forgotPassword(any());
+    }
+
+    @Test
+    void resetPasswordValidatesThePasswordAndPassesTheToken() throws Exception {
+        mvc.perform(post("/api/auth/reset-password").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"token\":\"tok\",\"password\":\"123\"}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/auth/reset-password").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"token\":\"tok\",\"password\":\"secret123\"}"))
+            .andExpect(status().isOk());
+        verify(accountService).resetPassword("tok", "secret123");
+    }
+
+    @Test
+    void anExpiredResetLinkIs400() throws Exception {
+        doThrow(ApiException.badRequest("This link is invalid or has expired")).when(accountService)
+            .resetPassword("old", "secret123");
+        mvc.perform(post("/api/auth/reset-password").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"token\":\"old\",\"password\":\"secret123\"}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("This link is invalid or has expired"));
+    }
+
+    @Test
+    void verifyingAnEmailNeedsNoSessionAndSaysSo() throws Exception {
+        User u = new User("ana", "ana@wovely.test", "x");
+        u.setEmailVerified(true);
+        when(accountService.verifyEmail("tok")).thenReturn(u);
+        mvc.perform(post("/api/auth/verify-email").contentType(MediaType.APPLICATION_JSON).content("{\"token\":\"tok\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.emailVerified").value(true))
+            .andExpect(jsonPath("$.email").value("ana@wovely.test"));
     }
 }

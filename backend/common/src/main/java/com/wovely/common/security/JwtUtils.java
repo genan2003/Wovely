@@ -25,6 +25,15 @@ public class JwtUtils {
 
     private Key key;
 
+    public JwtUtils() {
+    }
+
+    /** For tests and non-Spring callers: a ready validator for {@code jwtSecret} (Base64, ≥ 256 bit). */
+    public JwtUtils(String jwtSecret) {
+        this.jwtSecret = jwtSecret;
+        init();
+    }
+
     @PostConstruct
     void init() {
         if (jwtSecret == null || jwtSecret.isBlank()) {
@@ -40,10 +49,12 @@ public class JwtUtils {
         try {
             Claims claims = Jwts.parserBuilder().setSigningKey(key).build().parseClaimsJws(token).getBody();
             List<String> roles = claims.get("roles", List.class);
+            Boolean emailVerified = claims.get("ev", Boolean.class); // PLAN.md 9.1; absent in older tokens
             return Optional.of(new JwtPrincipal(
                     claims.get("uid", String.class),
                     claims.getSubject(),
-                    roles != null ? List.copyOf(roles) : List.of()));
+                    roles != null ? List.copyOf(roles) : List.of(),
+                    emailVerified == null || emailVerified));
         } catch (JwtException | IllegalArgumentException e) {
             logger.debug("Rejected JWT: {}", e.getMessage());
             return Optional.empty();

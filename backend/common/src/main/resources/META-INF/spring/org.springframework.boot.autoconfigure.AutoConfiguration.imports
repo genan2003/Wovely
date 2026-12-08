@@ -1,1 +1,2 @@
 com.wovely.common.WovelyCommonAutoConfiguration
+com.wovely.common.observability.ObservabilityConfig

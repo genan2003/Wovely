@@ -13,6 +13,7 @@ COPY products/pom.xml products/
 COPY inventory/pom.xml inventory/
 COPY media/pom.xml media/
 COPY search/pom.xml search/
+COPY notifications/pom.xml notifications/
 COPY gateway/pom.xml gateway/
 RUN mvn -B -q -pl ${SERVICE} -am dependency:go-offline -DexcludeReactor=true || true
 COPY common/src common/src

@@ -1,0 +1,55 @@
+:host { display: block; }
+
+.note {
+  --thread: var(--wv-ink-soft);
+  position: relative;
+  display: flex;
+  gap: var(--wv-space-3);
+  width: 100%;
+  padding: var(--wv-space-3) var(--wv-space-4) var(--wv-space-3) var(--wv-space-5);
+  border: 0;
+  border-radius: var(--wv-radius-m);
+  background: transparent;
+  color: var(--wv-ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.note:hover { background: var(--wv-cloth-deep); }
+.note:focus-visible { outline: 2px solid var(--wv-focus); outline-offset: 2px; }
+
+.note[data-kind='ORDER_UPDATE'] { --thread: var(--wv-primary); }
+.note[data-kind='RETURN_UPDATE'] { --thread: var(--wv-rating); }
+.note[data-kind='LISTING_MODERATION'] { --thread: var(--wv-eco); }
+.note[data-kind='ACCOUNT'] { --thread: var(--wv-danger); }
+.note[data-kind='CHAT'] { --thread: var(--wv-ink-soft); }
+
+/* A short dyed thread: the kind at a glance (semantic tokens, so it holds up in dark mode) */
+.note__thread {
+  flex: none;
+  width: 4px;
+  margin-block: 0.2rem;
+  border-radius: var(--wv-radius-pill);
+  background: var(--thread);
+}
+
+/* Unread: sewn on with a running stitch down the left edge */
+.note--unread { background: var(--wv-surface-raised); }
+.note--unread::before {
+  content: '';
+  position: absolute;
+  inset-block: var(--wv-space-2);
+  inset-inline-start: var(--wv-space-2);
+  border-inline-start: 2px dashed var(--thread);
+}
+.note--unread .note__title { font-weight: 650; }
+
+.note__text { display: grid; gap: 0.125rem; min-width: 0; }
+.note__title { font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.note__body { color: var(--wv-ink-soft); font-size: var(--wv-text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.note__meta { color: var(--wv-ink-soft); font-size: var(--wv-text-xs); }
+
+@media (forced-colors: active) {
+  .note__thread { background: CanvasText; }
+  .note--unread::before { border-color: CanvasText; }
+}

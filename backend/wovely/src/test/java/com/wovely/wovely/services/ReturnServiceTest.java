@@ -192,4 +192,35 @@ class ReturnServiceTest {
         assertThatThrownBy(() -> service.updateStatus("r-1", "REJECTED"))
             .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
     }
+
+    // ---------------------------------------------------------------- PLAN.md 8.3 notification events
+
+    @Test
+    void openingAReturnLeavesAReturnStatusChangedInTheSameDocument() {
+        ReturnRequest saved = service.create(returnOfP1());
+
+        assertThat(saved.getId()).isNotBlank();
+        assertThat(saved.getOutbox()).hasSize(1);
+        var p = NotificationEventsTest.payload(saved.getOutbox().get(0));
+        assertThat(saved.getOutbox().get(0).routingKey()).isEqualTo(com.wovely.common.events.ReturnStatusChanged.ROUTING_KEY);
+        assertThat(p.path("returnId").asString()).isEqualTo(saved.getId());
+        assertThat(p.path("from").isNull()).isTrue();
+        assertThat(p.path("to").asString()).isEqualTo("PICKED_UP");
+        assertThat(p.path("sellerId").asString()).isEqualTo(saved.getSellerId());
+        assertThat(p.path("actorId").asString()).isEqualTo(saved.getBuyerId());
+    }
+
+    @Test
+    void movingAReturnLeavesAnEventWithFromAndTo() {
+        ReturnRequest ret = service.create(returnOfP1());
+        ret.getOutbox().clear();
+        when(returnRepository.findById(ret.getId())).thenReturn(java.util.Optional.of(ret));
+
+        ReturnRequest moved = service.updateStatus(ret.getId(), "ARRIVED");
+
+        assertThat(moved.getOutbox()).hasSize(1);
+        var p = NotificationEventsTest.payload(moved.getOutbox().get(0));
+        assertThat(p.path("from").asString()).isEqualTo("PICKED_UP");
+        assertThat(p.path("to").asString()).isEqualTo("ARRIVED");
+    }
 }

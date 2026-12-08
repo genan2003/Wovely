@@ -8,9 +8,11 @@ import { WalletPanelComponent } from '../shared/wallet-panel/wallet-panel.compon
 import { PhotoUploaderComponent } from '../shared/photo-uploader/photo-uploader.component';
 import { StoredImage } from '../../models/media.model';
 
+import { NotificationPreferencesComponent } from './notification-preferences/notification-preferences.component';
+import { EmailChangeComponent } from './email-change/email-change.component';
 @Component({
   selector: 'app-settings',
-  imports: [ReactiveFormsModule, AddressBookComponent, WalletPanelComponent, PhotoUploaderComponent],
+  imports: [ReactiveFormsModule, AddressBookComponent, WalletPanelComponent, PhotoUploaderComponent, NotificationPreferencesComponent, EmailChangeComponent],
   templateUrl: './settings.component.html',
   styleUrl: './settings.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,

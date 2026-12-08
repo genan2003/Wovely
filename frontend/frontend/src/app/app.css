@@ -136,3 +136,9 @@ main:focus { outline: none; }
   .shell__panel--wide { inset-inline: var(--wv-gutter); width: auto; }
   .shell__join { display: none; }
 }
+
+/* 360 px phones: the bell (PLAN.md 8.3) makes four icons; 36 px targets still clear WCAG 2.5.8 */
+@media (max-width: 24rem) {
+  .shell__actions { gap: 0; }
+  .shell__icon { width: 2.25rem; }
+}

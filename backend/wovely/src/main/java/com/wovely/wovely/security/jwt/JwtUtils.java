@@ -39,6 +39,7 @@ public class JwtUtils {
                 .setSubject((userPrincipal.getUsername()))
                 .claim("roles", roles)
                 .claim("uid", userPrincipal.getId())
+                .claim("ev", userPrincipal.isEmailVerified()) // PLAN.md 9.1
                 .setIssuedAt(new Date())
                 .setExpiration(new Date((new Date()).getTime() + jwtExpirationMs))
                 .signWith(key(), SignatureAlgorithm.HS256)

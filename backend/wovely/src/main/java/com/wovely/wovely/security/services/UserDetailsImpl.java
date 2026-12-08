@@ -27,6 +27,7 @@ public class UserDetailsImpl implements UserDetails {
     private Collection<? extends GrantedAuthority> authorities;
     private com.wovely.wovely.models.EAccountStatus accountStatus;
     private java.util.Date suspendedUntil;
+    private boolean emailVerified = true;
 
     public UserDetailsImpl(String id, String username, String email, String password,
             Collection<? extends GrantedAuthority> authorities, com.wovely.wovely.models.EAccountStatus accountStatus, java.util.Date suspendedUntil) {
@@ -44,7 +45,7 @@ public class UserDetailsImpl implements UserDetails {
                 .map(role -> new SimpleGrantedAuthority(role.getName().name()))
                 .collect(Collectors.toList());
 
-        return new UserDetailsImpl(
+        UserDetailsImpl details = new UserDetailsImpl(
                 user.getId(), 
                 user.getUsername(), 
                 user.getEmail(),
@@ -52,6 +53,8 @@ public class UserDetailsImpl implements UserDetails {
                 authorities,
                 user.getAccountStatus(),
                 user.getSuspendedUntil());
+        details.emailVerified = user.isEmailVerified();
+        return details;
     }
 
     @Override
@@ -65,6 +68,11 @@ public class UserDetailsImpl implements UserDetails {
 
     public String getEmail() {
         return email;
+    }
+
+    /** PLAN.md 9.1: carried in the access token as {@code ev}; checkout and new listings need it. */
+    public boolean isEmailVerified() {
+        return emailVerified;
     }
 
     @Override

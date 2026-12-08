@@ -10,13 +10,16 @@ import { ToastService } from './services/toast.service';
 import { Category } from './models/category.model';
 import { ToastOutletComponent } from './components/shared/toast-outlet/toast-outlet.component';
 import { ConfirmDialogComponent } from './components/shared/confirm-dialog/confirm-dialog.component';
+import { NotificationBellComponent } from './components/shared/notification-bell/notification-bell.component';
+import { VerifyEmailBannerComponent } from './components/shared/verify-email-banner/verify-email-banner.component';
+import { NotificationService } from './services/notification.service';
 
 type CategoryGroup = Category & { children: Category[] };
 type Menu = 'categories' | 'account';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, ToastOutletComponent, ConfirmDialogComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, ToastOutletComponent, ConfirmDialogComponent, NotificationBellComponent, VerifyEmailBannerComponent],
   templateUrl: './app.html',
   styleUrl: './app.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -33,6 +36,7 @@ export class App {
   private toast = inject(ToastService);
   public cartService = inject(CartService);
   public realtime = inject(RealtimeService);
+  private notifications = inject(NotificationService);
 
   public isLoggedIn = this.auth.isLoggedIn;
   public isAdmin = this.auth.isAdmin;
@@ -47,6 +51,8 @@ export class App {
     this.loadCategories();
     // One real-time chat connection while signed in (PLAN.md 3.4)
     effect(() => (this.isLoggedIn() ? this.realtime.start() : this.realtime.stop()));
+    // In-app notifications follow the session too (PLAN.md 8.3)
+    effect(() => (this.isLoggedIn() ? this.notifications.start() : this.notifications.stop()));
     this.router.events
       .pipe(filter((event) => event instanceof NavigationEnd), takeUntilDestroyed())
       .subscribe(() => this.closeMenus());

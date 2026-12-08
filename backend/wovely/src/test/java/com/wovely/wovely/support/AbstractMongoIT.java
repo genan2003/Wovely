@@ -21,7 +21,13 @@ public abstract class AbstractMongoIT {
     @ServiceConnection
     protected static final MongoDBContainer MONGO = new MongoDBContainer("mongo:9.0.4");
 
+    /** Notification events (PLAN.md 8.3) are published to RabbitMQ; same version as docker-compose. */
+    @ServiceConnection
+    protected static final org.testcontainers.rabbitmq.RabbitMQContainer RABBIT =
+            new org.testcontainers.rabbitmq.RabbitMQContainer("rabbitmq:4.4.0-management-alpine");
+
     static {
         MONGO.start();
+        RABBIT.start();
     }
 }

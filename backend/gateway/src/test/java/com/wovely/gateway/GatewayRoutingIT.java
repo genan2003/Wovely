@@ -28,6 +28,7 @@ import okhttp3.mockwebserver.RecordedRequest;
 /** PLAN.md 4.1 — routing, edge security, correlation ids and rate limiting against real Redis. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureWebTestClient
+@org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing
 class GatewayRoutingIT {
 
     static final String SECRET = "dGVzdC1zZWNyZXQtdGVzdC1zZWNyZXQtdGVzdC1zZWNyZXQtdGVzdC1zZWNyZXQ=";
@@ -36,6 +37,7 @@ class GatewayRoutingIT {
     static final MockWebServer PRODUCTS = start();
     static final MockWebServer INVENTORY = start();
     static final MockWebServer SEARCH = start();
+    static final MockWebServer NOTIFICATIONS = start();
     @SuppressWarnings("resource")
     static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7.4.1-alpine").withExposedPorts(6379);
 
@@ -59,6 +61,7 @@ class GatewayRoutingIT {
         r.add("PRODUCTS_URL", () -> PRODUCTS.url("/").toString());
         r.add("INVENTORY_URL", () -> INVENTORY.url("/").toString());
         r.add("SEARCH_URL", () -> SEARCH.url("/").toString());
+        r.add("NOTIFICATIONS_URL", () -> NOTIFICATIONS.url("/").toString());
         r.add("SEARCH_TIMEOUT", () -> "1s");
         r.add("JWT_SECRET", () -> SECRET);
         r.add("REDIS_HOST", REDIS::getHost);
@@ -73,6 +76,7 @@ class GatewayRoutingIT {
         PRODUCTS.shutdown();
         INVENTORY.shutdown();
         SEARCH.shutdown();
+        NOTIFICATIONS.shutdown();
         REDIS.stop();
     }
 
@@ -80,7 +84,7 @@ class GatewayRoutingIT {
 
     @BeforeEach
     void drain() throws Exception {
-        for (MockWebServer s : List.of(CORE, PRODUCTS, INVENTORY, SEARCH)) {
+        for (MockWebServer s : List.of(CORE, PRODUCTS, INVENTORY, SEARCH, NOTIFICATIONS)) {
             while (s.takeRequest(10, TimeUnit.MILLISECONDS) != null) {
                 // discard requests left over from earlier tests
             }
@@ -184,6 +188,74 @@ class GatewayRoutingIT {
         CORE.enqueue(new MockResponse().setBody("{}"));
         client.post().uri("/api/auth/signin").header("X-Real-IP", "198.51.100.9").bodyValue("{}")
             .exchange().expectStatus().isOk(); // a different client has its own bucket
+    }
+
+    @Test
+    void theGatewayStartsOrContinuesTheTraceAndHandsItToTheService() throws Exception {
+        // PLAN.md 10.1: W3C trace context, so gateway → service → … is one trace in Tempo
+        PRODUCTS.enqueue(new MockResponse().setBody("[]").addHeader("Content-Type", "application/json"));
+        client.get().uri("/api/products").exchange().expectStatus().isOk();
+        String started = next(PRODUCTS).getHeader("traceparent");
+        assertThat(started).as("a new trace starts at the edge").matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");
+
+        String incoming = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        PRODUCTS.enqueue(new MockResponse().setBody("[]").addHeader("Content-Type", "application/json"));
+        client.get().uri("/api/products").header("traceparent", incoming).exchange().expectStatus().isOk();
+        String forwarded = next(PRODUCTS).getHeader("traceparent");
+        assertThat(forwarded).as("the caller's trace continues").startsWith("00-4bf92f3577b34da6a3ce929d0e0e4736-");
+        assertThat(forwarded).as("as a child span of the gateway").doesNotContain("00f067aa0ba902b7");
+    }
+
+    @Test
+    void accountEmailRoutesAllowOneRequestPerClientAtATime() throws Exception {
+        int ok = 0, limited = 0;
+        CORE.enqueue(new MockResponse().setResponseCode(202).setBody("{}")); // only the first request reaches core
+        for (int i = 0; i < 3; i++) {
+            int status = client.post().uri("/api/auth/forgot-password").header("X-Real-IP", "203.0.113.50")
+                .bodyValue("{}").exchange().returnResult(String.class).getStatus().value();
+            if (status == 202) ok++;
+            if (status == 429) limited++;
+        }
+        assertThat(ok).isEqualTo(1); // PLAN.md 9.1: one email per client per 10 s
+        assertThat(limited).isEqualTo(2);
+        assertThat(next(CORE).getPath()).isEqualTo("/api/auth/forgot-password");
+
+        String auth = "Bearer " + token("buyer-77", 60_000);
+        CORE.enqueue(new MockResponse().setResponseCode(202).setBody("{}"));
+        client.post().uri("/api/user/me/verification-email").header("Authorization", auth).exchange()
+            .expectStatus().isAccepted();
+        assertThat(next(CORE).getPath()).isEqualTo("/api/user/me/verification-email");
+        client.post().uri("/api/user/me/email").header("Authorization", auth).bodyValue("{}").exchange()
+            .expectStatus().isEqualTo(429); // the same signed-in user's bucket
+
+        CORE.enqueue(new MockResponse().setBody("{}"));
+        client.post().uri("/api/auth/signin").header("X-Real-IP", "203.0.113.50").bodyValue("{}")
+            .exchange().expectStatus().isOk(); // sign-in keeps its own bucket
+        drainCore();
+    }
+
+    private static void drainCore() throws InterruptedException {
+        while (CORE.takeRequest(10, TimeUnit.MILLISECONDS) != null) {
+            // requests of this test
+        }
+    }
+
+    @Test
+    void notificationsRouteToTheNotificationServiceAndTheStreamFlows() throws Exception {
+        String auth = "Bearer " + token("buyer-1", 60_000);
+        NOTIFICATIONS.enqueue(new MockResponse().setBody("{\"count\":2}").addHeader("Content-Type", "application/json"));
+        client.get().uri("/api/notifications/unread-count").header("Authorization", auth).exchange()
+            .expectStatus().isOk().expectBody().jsonPath("$.count").isEqualTo(2);
+        assertThat(next(NOTIFICATIONS).getPath()).isEqualTo("/api/notifications/unread-count");
+
+        NOTIFICATIONS.enqueue(new MockResponse().addHeader("Content-Type", "text/event-stream")
+                .setBody("event:unread\ndata:{\"count\":2}\n\n"));
+        String stream = client.get().uri("/api/notifications/stream").header("Authorization", auth)
+            .accept(org.springframework.http.MediaType.TEXT_EVENT_STREAM).exchange()
+            .expectStatus().isOk().expectBody(String.class).returnResult().getResponseBody();
+        assertThat(stream).contains("event:unread");
+        assertThat(next(NOTIFICATIONS).getPath()).isEqualTo("/api/notifications/stream");
+        assertThat(next(CORE)).isNull();
     }
 
     @Test

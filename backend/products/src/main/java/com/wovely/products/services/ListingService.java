@@ -67,6 +67,9 @@ public class ListingService {
         if (sellerId == null) {
             throw ApiException.forbidden("Token has no user id; please sign in again");
         }
+        if (!caller.emailVerified()) { // PLAN.md 9.1, from the token's "ev" claim
+            throw ApiException.forbidden("Confirm your email address before publishing listings");
+        }
         if (r.name() == null || r.name().isBlank() || r.price() == null) {
             throw ApiException.badRequest("name and a non-negative price are required");
         }
@@ -141,6 +144,19 @@ public class ListingService {
         return saved;
     }
 
+    /** Admin decisions the seller is told about (PLAN.md 8.3). */
+    static final java.util.Set<String> DECISIONS = java.util.Set.of(APPROVED, REJECTED, NEEDS_CHANGES);
+
+    /** Queues a ListingModerated in the listing's own document, written by the same save as the decision. */
+    private static void announceDecision(Product p, String reason) {
+        String eventId = java.util.UUID.randomUUID().toString();
+        String why = reason == null || reason.isBlank() ? null : reason.trim();
+        p.getModerationOutbox().add(com.wovely.common.events.outbox.OutboxEvent.of(
+                com.wovely.common.events.ListingModerated.EXCHANGE, com.wovely.common.events.ListingModerated.ROUTING_KEY,
+                eventId, new com.wovely.common.events.ListingModerated(eventId, p.getId(), p.getName(), p.getSellerId(),
+                        p.getStatus(), why, java.time.Instant.now())));
+    }
+
     public Product moderate(String productId, String newStatus, String reason) {
         if (newStatus == null || !Product.STATUSES.contains(newStatus)) {
             throw ApiException.badRequest("status must be one of " + Product.STATUSES);
@@ -148,6 +164,9 @@ public class ListingService {
         Product p = products.findById(productId).orElseThrow(() -> ApiException.notFound("Product not found"));
         String before = p.getStatus();
         p.setStatus(newStatus);
+        if (DECISIONS.contains(newStatus) && !newStatus.equals(before)) {
+            announceDecision(p, reason);
+        }
         Product saved = products.save(p);
         stock.afterListingSaved(saved);
         audit.record("PRODUCT_STATUS", productId, before + " -> " + newStatus + (reason != null ? ", Reason: " + reason : ""));

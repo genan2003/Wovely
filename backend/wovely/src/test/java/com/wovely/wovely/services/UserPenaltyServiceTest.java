@@ -173,4 +173,27 @@ class UserPenaltyServiceTest {
         user.setSuspendedUntil(in(Duration.ofDays(1)));
         assertThat(UserDetailsImpl.build(user).isAccountNonLocked()).isFalse();
     }
+
+    // ---------------------------------------------------------------- PLAN.md 8.3 notification events
+
+    @Test
+    void aPenaltyLeavesAPenaltyAppliedOnTheUser() {
+        User u = new User("ana", "ana@wovely.test", "x");
+        u.setId("u-9");
+        when(users.findById("u-9")).thenReturn(java.util.Optional.of(u));
+        PenaltyRequest r = new PenaltyRequest();
+        r.setAction("STATUS");
+        r.setNewStatus(EAccountStatus.SUSPENDED);
+        r.setSuspendDays(7);
+
+        User saved = service.apply("u-9", r);
+
+        assertThat(saved.getOutbox()).hasSize(1);
+        assertThat(saved.getOutbox().get(0).routingKey()).isEqualTo(com.wovely.common.events.PenaltyApplied.ROUTING_KEY);
+        var p = NotificationEventsTest.payload(saved.getOutbox().get(0));
+        assertThat(p.path("userId").asString()).isEqualTo("u-9");
+        assertThat(p.path("action").asString()).isEqualTo("STATUS");
+        assertThat(p.path("accountStatus").asString()).isEqualTo("SUSPENDED");
+        assertThat(p.path("suspendedUntil").isNull()).isFalse();
+    }
 }

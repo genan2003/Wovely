@@ -1,9 +1,9 @@
 import { DOCUMENT, Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable, of } from 'rxjs';
-import { catchError, finalize, map, shareReplay, tap } from 'rxjs/operators';
+import { catchError, finalize, map, shareReplay, switchMap, tap } from 'rxjs/operators';
 import { environment } from '../../environments/environment';
-import { AuthResponse, AuthUser, MessageResponse, Role } from '../models/auth.model';
+import { AuthResponse, AuthUser, MessageResponse, Role, VerifyEmailResponse } from '../models/auth.model';
 import { readCookie } from './cookies';
 
 const AUTH_API = environment.apiUrl + '/auth/';
@@ -31,6 +31,8 @@ export class AuthService {
   readonly isLoggedIn = computed(() => this.user() !== null);
   readonly isAdmin = computed(() => this.hasRole('ROLE_ADMIN'));
   readonly isSeller = computed(() => this.hasRole('ROLE_SELLER'));
+  /** PLAN.md 9.1: guests and accounts from older servers count as verified (nothing to ask). */
+  readonly emailVerified = computed(() => this.user()?.emailVerified !== false);
 
   private readonly token = signal<string | null>(null);
 
@@ -104,6 +106,38 @@ export class AuthService {
   }
 
   /** {@code sell}: also open a maker account (listings still need a moderator's approval). */
+  /**
+   * Confirms an address from its emailed link (PLAN.md 9.1). When this browser is signed in, the access token is
+   * renewed so checkout and listings unlock at once; the link also works signed out, on any device.
+   */
+  verifyEmail(token: string): Observable<VerifyEmailResponse> {
+    return this.http.post<VerifyEmailResponse>(AUTH_API + 'verify-email', { token }).pipe(
+      switchMap((res) => {
+        if (!this.isLoggedIn()) return of(res);
+        this.user.update((u) => (u ? { ...u, email: res.email, emailVerified: true } : u));
+        return this.refreshAccessToken().pipe(map(() => res), catchError(() => of(res)));
+      }),
+    );
+  }
+
+  /** Always answers the same way, whether or not the address has an account. */
+  forgotPassword(email: string): Observable<MessageResponse> {
+    return this.http.post<MessageResponse>(AUTH_API + 'forgot-password', { email });
+  }
+
+  resetPassword(token: string, password: string): Observable<MessageResponse> {
+    return this.http.post<MessageResponse>(AUTH_API + 'reset-password', { token, password });
+  }
+
+  resendVerification(): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(environment.apiUrl + '/user/me/verification-email', null);
+  }
+
+  /** Sends a link to `newEmail`; the account keeps its address until that link is used. */
+  changeEmail(newEmail: string, currentPassword: string): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(environment.apiUrl + '/user/me/email', { newEmail, currentPassword });
+  }
+
   register(username: string, email: string, password: string, sell = false): Observable<MessageResponse> {
     return this.http.post<MessageResponse>(AUTH_API + 'signup', {
       username,
@@ -129,7 +163,7 @@ export class AuthService {
     }
     const { accessToken, id, username, email, roles } = data;
     this.token.set(accessToken);
-    this.user.set({ id, username, email, roles: roles ?? [] });
+    this.user.set({ id, username, email, roles: roles ?? [], emailVerified: data.emailVerified !== false });
   }
 
   private csrfHeaders(): HttpHeaders {

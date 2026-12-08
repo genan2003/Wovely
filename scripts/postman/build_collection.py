@@ -73,6 +73,8 @@ PRODUCTS = "{{baseUrlProducts}}"
 INVENTORY = "{{baseUrlInventory}}"
 MEDIA = "{{baseUrlMedia}}"
 SEARCH = "{{baseUrlSearch}}"
+NOTIFY = "{{baseUrlNotifications}}"
+MAILPIT = "{{baseUrlMailpit}}"
 GATEWAY = "{{baseUrlGateway}}"
 WEB = "{{baseUrlWeb}}"
 JSON_OK = 'const body = pm.response.json();'
@@ -159,6 +161,30 @@ pm.test("clears both session cookies", () => {{
 }});"""
 
 
+def mailed_token(address_var, path, token_var, label, tries=40):
+    """Test script for a GET on Mailpit's search: waits for an email to {{address_var}} whose link opens `path`,
+    reads the full message and stores the token from the link in `token_var`. The token exists only in the email."""
+    return f"""const address = pm.collectionVariables.get("{address_var}");
+const mailpit = pm.variables.replaceIn("{{{{baseUrlMailpit}}}}");
+const find = (left) => pm.sendRequest({{ url: mailpit + "/api/v1/search?query=" + encodeURIComponent("to:" + address), method: "GET" }}, (err, res) => {{
+  const ids = !err && res.code === 200 ? (res.json().messages || []).map(m => m.ID) : [];
+  const next = (i) => {{
+    if (i >= Math.min(ids.length, 5)) {{ return left === 0 ? fail() : setTimeout(() => find(left - 1), 500); }}
+    pm.sendRequest({{ url: mailpit + "/api/v1/message/" + ids[i], method: "GET" }}, (e2, msg) => {{
+      const text = !e2 && msg.code === 200 ? msg.json().Text || "" : "";
+      const m = text.match(/{path.replace('/', '\\/')}\\?token=([A-Za-z0-9_%-]+)/);
+      if (m) {{
+        pm.collectionVariables.set("{token_var}", decodeURIComponent(m[1]));
+        pm.test("{label}", () => pm.expect(m[1]).to.have.length.above(40));
+        pm.test("the email links to the public site, never to a service", () => pm.expect(text).to.not.match(/:808[0-9]/));
+      }} else {{ next(i + 1); }}
+    }});
+  }};
+  next(0);
+}});
+const fail = () => pm.test("{label}", () => pm.expect.fail("no email with a " + "{path}" + " link for " + address));
+find({tries});"""
+
 def signin(name, user, pwd, token_var, id_var):
     return req(
         f"Sign in as {name}", "POST", f"{CORE}/api/auth/signin",
@@ -213,6 +239,10 @@ pm.test("success message", () => pm.expect(pm.response.json().message).to.match(
 pm.test("new user has only ROLE_USER", () => pm.expect(body.roles).to.eql(["ROLE_USER"]));
 pm.collectionVariables.set("newUserToken", body.accessToken);
 pm.collectionVariables.set("newUserId", body.id);"""),
+    req("New buyer's confirmation email arrived (PLAN 9.1, Mailpit)", "GET", f"{MAILPIT}/api/v1/search?query=to:{{{{newEmail}}}}",
+        tests=mailed_token("newEmail", "/verify-email", "newUserVerifyToken", "a verify-email link for the new buyer")),
+    req("New buyer confirms the address (checkout needs it)", "POST", f"{CORE}/api/auth/verify-email",
+        body={"token": "{{newUserVerifyToken}}"}, tests=status(200)),
     req("Second session for refresh tests", "POST", f"{CORE}/api/auth/signin",
         body={"username": "{{newUsername}}", "password": "secret123"},
         tests=f"""{status(200)}
@@ -1548,12 +1578,13 @@ pm.test("listing matches every filter", () => pm.expect(body.items.map(i => i.id
 pm.test("every hit is zero- or low-emission", () => body.items.forEach(i => pm.expect(i.deliveryEmission).to.be.oneOf(["ZERO", "LOW"])));
 pm.test("material facet still lists willow", () => pm.expect(body.facets.materials.map(b => b.value)).to.include("willow"));"""),
     req("Zero-emission filter follows the listing's real delivery level", "GET", f"{SEARCH}/api/search?q=woven%20basket&deliveryEmission=ZERO",
-        tests=f"""{status(200)}
-const found = pm.response.json().items.map(i => i.id).includes(pm.collectionVariables.get("productId"));
-pm.sendRequest({{ url: pm.variables.replaceIn("{{{{baseUrlProducts}}}}/api/products/{{{{productId}}}}"), method: "GET" }}, (err, res) => {{
-  pm.test("in a ZERO-only search exactly when its delivery is ZERO (local pickup counts)", () =>
-    pm.expect(found).to.eql(res.json().deliveryEmission === "ZERO"));
-}});
+        # The seller switched the listing to local pickup (ZERO) in the Products folder just before: the index learns
+        # it from ProductChanged within about half a second, so this waits for it like the other search checks.
+        tests=poll_search("q=woven%20basket&deliveryEmission=ZERO", HAS_PRODUCT,
+                          "the local-pickup listing shows up in a ZERO-only search") + """
+pm.sendRequest({ url: pm.variables.replaceIn("{{baseUrlProducts}}/api/products/{{productId}}"), method: "GET" }, (err, res) => {
+  pm.test("…because products says its delivery is ZERO (local pickup counts)", () => pm.expect(res.json().deliveryEmission).to.eql("ZERO"));
+});
 pm.test("every hit is zero-emission", () => pm.response.json().items.forEach(i => pm.expect(i.deliveryEmission).to.eql("ZERO")));"""),
     req("Near Sibiu, sorted by distance", "GET", f"{SEARCH}/api/search?q=basket&near=45.79,24.15&radiusKm=50&sort=distance",
         tests=f"""{status(200)}
@@ -1618,13 +1649,208 @@ pm.test("not listed", () => pm.expect(pm.response.json().map(p => p.id)).to.not.
 
 # --------------------------------------------------------------------------- collections
 
+# --------------------------------------------------------------------------- Notifications (PLAN.md 8.3)
+
+def poll_get(url, token_var, until, label, tries=60, then=""):
+    """Test script: re-reads `url` until `until(body)` holds. Notifications arrive asynchronously
+    (outbox relay → RabbitMQ → notifications), so one request could race them. `then` runs with the body."""
+    auth = f'header: {{ Authorization: "Bearer " + pm.collectionVariables.get("{token_var}") }},' if token_var else ""
+    return f"""const want = (body) => {until};
+const done = (body, ok) => {{
+  pm.test("{label}", () => pm.expect(ok, JSON.stringify(body).slice(0, 400)).to.be.true);
+  if (ok) {{ {then} }}
+}};
+const poll = (left) => pm.sendRequest({{ url: pm.variables.replaceIn("{url}"), method: "GET", {auth} }}, (err, res) => {{
+  const body = !err && res.code === 200 ? res.json() : {{}};
+  if (want(body) || left === 0) {{ done(body, want(body)); }} else {{ setTimeout(() => poll(left - 1), 500); }}
+}});
+const first = pm.response.code === 200 ? pm.response.json() : {{}};
+if (want(first)) {{ done(first, true); }} else {{ poll({tries}); }}"""
+
+SHIPPED_NOTE = '(body.items || []).find(n => n.type === "ORDER_UPDATE" && n.title.includes(pm.collectionVariables.get("orderBNumber")))'
+
+notifications = folder("Notifications", "PLAN.md 8.3 — order, return, listing, penalty and chat events become in-app "
+                       "notifications and emails (Mailpit in dev/CI), per user preferences. The SSE stream "
+                       "(/api/notifications/stream) is covered by the gateway IT and Playwright, not here.", [
+    req("Inbox without a token → 401", "GET", f"{NOTIFY}/api/notifications", tests=status(401)),
+    req("Buyer is told that order B shipped (event → inbox)", "GET", f"{NOTIFY}/api/notifications?size=50",
+        token="buyerToken", tests=status(200) + "\n" + poll_get(f"{NOTIFY}/api/notifications?size=50", "buyerToken",
+        "!!" + SHIPPED_NOTE, "an ORDER_UPDATE entry names order B",
+        then="""const n = """ + SHIPPED_NOTE.replace("body.items", "body.items") + """;
+pm.collectionVariables.set("notificationId", n.id);
+pm.test("entry shape: id, type, title, body, link, read, createdAt; no owner id", () => {
+  pm.expect(n).to.include.keys("id", "type", "title", "body", "link", "read", "createdAt");
+  pm.expect(n).to.not.have.property("userId");
+  pm.expect(n.link).to.eql("/cart?tab=shipped");
+});
+pm.test("page shape with the unread count", () => pm.expect(body).to.include.keys("items", "page", "size", "total", "unread"));""")),
+    req("Seller is told about the buyer's chat message", "GET", f"{NOTIFY}/api/notifications?size=50", token="sellerToken",
+        tests=status(200) + "\n" + poll_get(f"{NOTIFY}/api/notifications?size=50", "sellerToken",
+        '(body.items || []).some(n => n.type === "CHAT" && n.link === "/messages")', "a CHAT entry for the seller")),
+    req("Unread count through the gateway", "GET", f"{GATEWAY}/api/notifications/unread-count", token="buyerToken",
+        tests=f"""{status(200)}
+pm.test("at least the shipped notice is unread", () => pm.expect(pm.response.json().count).to.be.at.least(1));"""),
+    req("Another user cannot mark the buyer's notification read → 404 (IDOR)", "POST",
+        f"{NOTIFY}/api/notifications/{{{{notificationId}}}}/read", token="newUserToken", tests=status(404)),
+    req("Buyer marks it read → 204", "POST", f"{NOTIFY}/api/notifications/{{{{notificationId}}}}/read",
+        token="buyerToken", tests=status(204)),
+    req("…and it shows as read", "GET", f"{NOTIFY}/api/notifications?size=50", token="buyerToken",
+        tests=f"""{status(200)}
+pm.test("read", () => pm.expect(pm.response.json().items.find(n => n.id === pm.collectionVariables.get("notificationId")).read).to.be.true);"""),
+    req("Page size over 50 → 400", "GET", f"{NOTIFY}/api/notifications?size=500", token="buyerToken", tests=status(400)),
+    req("The buyer got the shipped email (Mailpit)", "GET", f"{MAILPIT}/api/v1/search?query={{{{orderBNumber}}}}",
+        tests=poll_get(f"{MAILPIT}/api/v1/search?query={{{{orderBNumber}}}}", None,
+        '(body.messages || []).some(m => (m.Subject || "").includes(pm.collectionVariables.get("orderBNumber")))',
+        "an email whose subject names order B",
+        then="""pm.test("sent from Wovely, to one person", () => {
+  const m = body.messages.find(x => x.Subject.includes(pm.collectionVariables.get("orderBNumber")));
+  pm.expect(m.From.Address).to.match(/wovely/);
+  pm.expect(m.To.length).to.eql(1);
+});""")),
+    req("Default preferences", "GET", f"{NOTIFY}/api/notifications/preferences", token="buyerToken",
+        tests=f"""{status(200)}
+{JSON_OK}
+pm.test("every type, account email locked", () => {{
+  pm.expect(body.channels).to.have.all.keys("ORDER_UPDATE", "RETURN_UPDATE", "LISTING_MODERATION", "ACCOUNT", "CHAT");
+  pm.expect(body.lockedEmail).to.eql(["ACCOUNT"]);
+  pm.expect(body.channels.ACCOUNT).to.include("EMAIL");
+  pm.expect(body.language).to.be.oneOf(["ro", "en"]);
+}});"""),
+    req("Unsupported language → 400", "PUT", f"{NOTIFY}/api/notifications/preferences", token="buyerToken",
+        body={"language": "de"}, tests=status(400)),
+    req("Account emails cannot be switched off → 400", "PUT", f"{NOTIFY}/api/notifications/preferences",
+        token="buyerToken", body={"channels": {"ACCOUNT": ["IN_APP"]}}, tests=status(400)),
+    req("Unknown notification type → 400", "PUT", f"{NOTIFY}/api/notifications/preferences", token="buyerToken",
+        body={"channels": {"SPAM": ["EMAIL"]}}, tests=status(400)),
+    req("English, orders in the app only", "PUT", f"{NOTIFY}/api/notifications/preferences", token="buyerToken",
+        body={"language": "en", "channels": {"ORDER_UPDATE": ["IN_APP"]}}, tests=f"""{status(200)}
+{JSON_OK}
+pm.test("saved", () => {{
+  pm.expect(body.language).to.eql("en");
+  pm.expect(body.channels.ORDER_UPDATE).to.eql(["IN_APP"]);
+  pm.expect(body.channels.RETURN_UPDATE).to.include("EMAIL");
+}});"""),
+    req("Back to the defaults (keeps reruns stable)", "PUT", f"{NOTIFY}/api/notifications/preferences",
+        token="buyerToken", body={"language": "ro", "channels": {"ORDER_UPDATE": ["IN_APP", "EMAIL"]}},
+        tests=status(200)),
+    req("Mark all read", "POST", f"{NOTIFY}/api/notifications/read-all", token="buyerToken", tests=f"""{status(200)}
+pm.test("reports how many", () => pm.expect(pm.response.json().updated).to.be.a("number"));"""),
+    req("…unread count is zero", "GET", f"{NOTIFY}/api/notifications/unread-count", token="buyerToken",
+        tests=f"""{status(200)}
+pm.test("zero", () => pm.expect(pm.response.json().count).to.eql(0));"""),
+])
+
+# --------------------------------------------------------------------------- Account emails (PLAN.md 9.1)
+
+FORGOT_BODY = "If an account uses that address, we have sent it a link to choose a new password."
+
+account_emails = folder("Account emails", "PLAN.md 9.1 — email verification, password reset and change of email. "
+                        "Links are read from Mailpit's API: the token exists only in the email.", [
+    req("Sign up a new account (unconfirmed)", "POST", f"{CORE}/api/auth/signup",
+        pre="""
+const suffix = Date.now().toString(36);
+pm.collectionVariables.set("acctUser", ("ae_" + suffix).slice(0, 20));
+pm.collectionVariables.set("acctEmail", ("ae_" + suffix).slice(0, 20) + "@wovely.test");
+pm.collectionVariables.set("acctNewEmail", ("ne_" + suffix).slice(0, 20) + "@wovely.test");
+""",
+        body={"username": "{{acctUser}}", "email": "{{acctEmail}}", "password": "secret123"}, tests=status(200)),
+    req("Sign in: the address is not confirmed yet", "POST", f"{CORE}/api/auth/signin",
+        body={"username": "{{acctUser}}", "password": "secret123"}, tests=f"""{status(200)}
+{JSON_OK}
+pm.test("emailVerified false, in the body and the token", () => {{
+  pm.expect(body.emailVerified).to.eql(false);
+  pm.expect(JSON.parse(atob(body.accessToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).ev).to.eql(false);
+}});
+pm.collectionVariables.set("acctToken", body.accessToken);"""),
+    req("Unconfirmed accounts cannot check out → 403", "POST", f"{CORE}/api/orders", token="acctToken",
+        body={"items": [{"productId": "{{productId}}", "quantity": 1}], "deliveryOption": "BICYCLE"},
+        tests=f"""{status(403)}
+pm.test("says why", () => pm.expect(pm.response.json().message).to.eql("Confirm your email address before checking out"));"""),
+    req("Unconfirmed makers cannot publish a listing → 403", "POST", f"{PRODUCTS}/api/products", token="makerToken",
+        body={"name": "Too early", "price": 10}, tests=f"""{status(403)}
+pm.test("says why", () => pm.expect(pm.response.json().message).to.eql("Confirm your email address before publishing listings"));"""),
+    req("The verification email arrived (Mailpit)", "GET", f"{MAILPIT}/api/v1/search?query=to:{{{{acctEmail}}}}",
+        tests=mailed_token("acctEmail", "/verify-email", "verifyToken", "a verify-email link with a 256-bit token")),
+    req("Resend without a session → 401", "POST", f"{CORE}/api/user/me/verification-email", tests=status(401)),
+    req("Confirm with a made-up token → 400", "POST", f"{CORE}/api/auth/verify-email",
+        body={"token": "made-up-token"}, tests=status(400)),
+    req("Confirm the address from the link", "POST", f"{CORE}/api/auth/verify-email", body={"token": "{{verifyToken}}"},
+        tests=f"""{status(200)}
+pm.test("confirmed", () => pm.expect(pm.response.json()).to.include({{ emailVerified: true, email: pm.collectionVariables.get("acctEmail") }}));"""),
+    req("The same link a second time → 400 (single use)", "POST", f"{CORE}/api/auth/verify-email",
+        body={"token": "{{verifyToken}}"}, tests=status(400)),
+    req("Sign in again: confirmed", "POST", f"{CORE}/api/auth/signin",
+        body={"username": "{{acctUser}}", "password": "secret123"}, tests=f"""{status(200)}
+pm.test("emailVerified true", () => pm.expect(pm.response.json().emailVerified).to.eql(true));
+pm.collectionVariables.set("acctToken", pm.response.json().accessToken);"""),
+    req("Resend for a confirmed address → 409", "POST", f"{CORE}/api/user/me/verification-email", token="acctToken",
+        tests=status(409)),
+    req("Forgot password, unknown address → 202", "POST", f"{CORE}/api/auth/forgot-password",
+        body={"email": "nobody-{{acctEmail}}"}, tests=f"""{status(202)}
+pm.collectionVariables.set("forgotUnknownBody", pm.response.text());
+pm.test("generic answer", () => pm.expect(pm.response.json().message).to.eql("{FORGOT_BODY}"));"""),
+    req("Forgot password, known address → 202 with the very same body (no enumeration)", "POST",
+        f"{CORE}/api/auth/forgot-password", body={"email": "{{acctEmail}}"}, tests=f"""{status(202)}
+pm.test("byte-for-byte the same answer", () => pm.expect(pm.response.text()).to.eql(pm.collectionVariables.get("forgotUnknownBody")));"""),
+    req("Forgot password with a malformed address → 400", "POST", f"{CORE}/api/auth/forgot-password",
+        body={"email": "not-an-address"}, tests=status(400)),
+    req("Forgot password again through the gateway within 10 s → 429 (rate limit)", "POST",
+        f"{GATEWAY}/api/auth/forgot-password", body={"email": "nobody-{{acctEmail}}"},
+        pre='pm.request.headers.upsert({ key: "X-Real-IP", value: "198.51.100.91" });',
+        tests="""pm.test("the first one passes", () => pm.expect(pm.response.code).to.eql(202));
+pm.sendRequest({ url: pm.variables.replaceIn("{{baseUrlGateway}}/api/auth/forgot-password"), method: "POST",
+    header: { "Content-Type": "application/json", "X-Real-IP": "198.51.100.91" },
+    body: { mode: "raw", raw: JSON.stringify({ email: "nobody@wovely.test" }) } }, (err, res) => {
+  pm.test("the next one from the same client is 429", () => pm.expect(res.code).to.eql(429));
+});"""),
+    req("The reset email arrived (Mailpit)", "GET", f"{MAILPIT}/api/v1/search?query=to:{{{{acctEmail}}}}",
+        tests=mailed_token("acctEmail", "/reset-password", "resetToken", "a reset-password link with a 256-bit token")),
+    req("Keep a session from before the reset", "POST", f"{CORE}/api/auth/signin",
+        body={"username": "{{acctUser}}", "password": "secret123"}, tests=f"""{status(200)}
+{SET_COOKIES}
+pm.collectionVariables.set("acctRefresh", cookieValue("wovely_refresh"));
+pm.collectionVariables.set("acctCsrf", cookieValue("XSRF-TOKEN"));"""),
+    req("Reset with a too-short password → 400", "POST", f"{CORE}/api/auth/reset-password",
+        body={"token": "{{resetToken}}", "password": "123"}, tests=status(400)),
+    req("Reset the password from the link", "POST", f"{CORE}/api/auth/reset-password",
+        body={"token": "{{resetToken}}", "password": "brand-new-1"}, tests=status(200)),
+    req("The same reset link again → 400", "POST", f"{CORE}/api/auth/reset-password",
+        body={"token": "{{resetToken}}", "password": "another-2"}, tests=status(400)),
+    req("The old password no longer works → 401", "POST", f"{CORE}/api/auth/signin",
+        body={"username": "{{acctUser}}", "password": "secret123"}, tests=status(401)),
+    req("The session from before the reset is gone → 401", "POST", f"{CORE}/api/auth/refresh",
+        headers=session_headers("acctRefresh", "acctCsrf"), tests=status(401)),
+    req("The new password works", "POST", f"{CORE}/api/auth/signin",
+        body={"username": "{{acctUser}}", "password": "brand-new-1"}, tests=f"""{status(200)}
+pm.collectionVariables.set("acctToken", pm.response.json().accessToken);"""),
+    req("Change of email without a session → 401", "POST", f"{CORE}/api/user/me/email",
+        body={"newEmail": "{{acctNewEmail}}", "currentPassword": "brand-new-1"}, tests=status(401)),
+    req("Change of email with a wrong password → 400", "POST", f"{CORE}/api/user/me/email", token="acctToken",
+        body={"newEmail": "{{acctNewEmail}}", "currentPassword": "wrong"}, tests=status(400)),
+    req("Change of email → 202, a link goes to the new address", "POST", f"{CORE}/api/user/me/email", token="acctToken",
+        body={"newEmail": "{{acctNewEmail}}", "currentPassword": "brand-new-1"}, tests=status(202)),
+    req("The confirmation email reached the new address (Mailpit)", "GET",
+        f"{MAILPIT}/api/v1/search?query=to:{{{{acctNewEmail}}}}",
+        tests=mailed_token("acctNewEmail", "/verify-email", "changeToken", "a verify-email link for the new address")),
+    req("Until then the old address stays", "GET", f"{CORE}/api/user/profile/{{{{acctId}}}}", token="acctToken",
+        pre='pm.collectionVariables.set("acctId", JSON.parse(atob(pm.collectionVariables.get("acctToken").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).uid);',
+        tests=f"""{status(200)}
+pm.test("old address, new one pending", () => {{
+  pm.expect(pm.response.json().email).to.eql(pm.collectionVariables.get("acctEmail"));
+  pm.expect(pm.response.json().pendingEmail).to.eql(pm.collectionVariables.get("acctNewEmail"));
+}});"""),
+    req("Using the link switches the address", "POST", f"{CORE}/api/auth/verify-email", body={"token": "{{changeToken}}"},
+        tests=f"""{status(200)}
+pm.test("new address", () => pm.expect(pm.response.json().email).to.eql(pm.collectionVariables.get("acctNewEmail")));"""),
+])
+
 VARIABLES = [
     "cspNonce", "lookupPhotoId", "lookupPhotoUploadUrl", "makerToken", "listingPhotoId", "listingPhotoUploadUrl", "makerPhotoId", "makerPhotoUploadUrl", "newPhotoId", "newPhotoUploadUrl", "reviewPhotoId", "reviewPhotoUploadUrl", "workshopPhotoId", "workshopPhotoUploadUrl", "photoId", "photoUploadUrl", "photoThumb", "svgId", "svgUploadUrl", "refreshA", "refreshB", "refreshC", "refreshA2", "csrfA", "csrfB", "csrfC", "csrfA2",
     "orderTamperedId",
     "adminToken", "adminId", "sellerToken", "sellerId", "buyerToken", "buyerId",
     "newUsername", "newEmail", "newUserToken", "newUserId", "garbageToken",
     "rootCategoryId", "rootCategoryName", "productId", "productPrice",
-    "orderAId", "orderBId", "orderBNumber", "chatMessageId", "returnId", "reportId", "productReportId", "orderBTracking", "addressId", "walletBefore",
+    "notificationId", "newUserVerifyToken", "acctUser", "acctEmail", "acctNewEmail", "acctToken", "acctId", "acctRefresh", "acctCsrf", "verifyToken", "resetToken", "changeToken", "forgotUnknownBody", "orderAId", "orderBId", "orderBNumber", "chatMessageId", "returnId", "reportId", "productReportId", "orderBTracking", "addressId", "walletBefore",
 ]
 
 def collection(name, description, items, pid):
@@ -1739,10 +1965,10 @@ pm.test("workshop photo with description and renditions", () => {{
 main = collection(
     "Wovely API",
     "End-to-end API scenario for the Wovely microservices (core :8081, products :8082, inventory :8083, "
-    "media :8084, search :8085).\n"
+    "media :8084, search :8085, notifications :8086; Mailpit :8025).\n"
     "Run the whole collection in order with an environment from postman/. Generated by "
     "scripts/postman/build_collection.py — edit that script, not this file.",
-    [auth, gateway, web, media, products, search, inventory, orders_buyer, orders_seller, admin, chat, reviews, returns, reports, cleanup],
+    [auth, gateway, web, media, products, search, inventory, orders_buyer, orders_seller, admin, chat, reviews, returns, reports, notifications, account_emails, cleanup],
     "6f1e0a52-3c1b-4d47-9a8e-0b7a1c2d3e01",
 )
 
@@ -1801,9 +2027,11 @@ seed["variable"] += [{"key": f"seedProduct{i}", "value": ""} for i in range(1, l
 
 ENVS = {
     "local": ("http://localhost:8081", "http://localhost:8082", "http://localhost:8083", "http://localhost:8090",
-              "http://localhost:4200", "http://localhost:8084", "http://localhost:8085"),
+              "http://localhost:4200", "http://localhost:8084", "http://localhost:8085", "http://localhost:8086",
+              "http://localhost:8025"),
     "docker": ("http://wovely-backend:8081", "http://products:8082", "http://inventory:8083", "http://gateway:8090",
-               "http://frontend:80", "http://media:8084", "http://search:8085"),
+               "http://frontend:80", "http://media:8084", "http://search:8085", "http://notifications:8086",
+               "http://mailpit:8025"),
 }
 
 def env(name, urls):
@@ -1818,6 +2046,8 @@ def env(name, urls):
             {"key": "baseUrlWeb", "value": urls[4], "type": "default", "enabled": True},
             {"key": "baseUrlMedia", "value": urls[5], "type": "default", "enabled": True},
             {"key": "baseUrlSearch", "value": urls[6], "type": "default", "enabled": True},
+            {"key": "baseUrlNotifications", "value": urls[7], "type": "default", "enabled": True},
+            {"key": "baseUrlMailpit", "value": urls[8], "type": "default", "enabled": True},
         ],
         "_postman_variable_scope": "environment",
     }

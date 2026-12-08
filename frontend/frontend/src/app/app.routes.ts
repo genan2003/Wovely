@@ -19,6 +19,10 @@ export const routes: Routes = [
     { path: 'admin', loadComponent: () => import('./components/admin/admin.component').then(m => m.AdminComponent), canActivate: [roleGuard('ROLE_ADMIN')] },
     { path: 'settings', loadComponent: () => import('./components/settings/settings.component').then(m => m.SettingsComponent), canActivate: [authGuard] },
     { path: 'review-order/:id', loadComponent: () => import('./components/review-order/review-order.component').then(m => m.ReviewOrderComponent), canActivate: [authGuard] },
+    { path: 'verify-email', loadComponent: () => import('./components/account/verify-email.component').then(m => m.VerifyEmailComponent) },
+    { path: 'forgot-password', loadComponent: () => import('./components/account/forgot-password.component').then(m => m.ForgotPasswordComponent) },
+    { path: 'reset-password', loadComponent: () => import('./components/account/reset-password.component').then(m => m.ResetPasswordComponent) },
+    { path: 'notifications', loadComponent: () => import('./components/notifications/notifications.component').then(m => m.NotificationsComponent), canActivate: [authGuard] },
     { path: 'messages', loadComponent: () => import('./components/message-center/message-center.component').then(m => m.MessageCenterComponent), canActivate: [authGuard] },
     { path: 'seller-profile/:id', loadComponent: () => import('./components/seller-profile/seller-profile.component').then(m => m.SellerProfileComponent) },
     { path: '', redirectTo: 'products', pathMatch: 'full' }

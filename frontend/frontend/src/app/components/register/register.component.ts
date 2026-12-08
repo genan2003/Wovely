@@ -17,10 +17,12 @@ type Field = 'username' | 'email' | 'password';
       @if (isSuccessful()) {
         <div class="alert alert-success" role="status">
           @if (form.controls.accountKind.value === 'seller') {
-            Your maker account is ready. Log in to add your first listing.
+            Your maker account is ready.
           } @else {
             Your account is ready.
           }
+          We sent a link to {{ form.controls.email.value }}. Open it to check out and publish listings; you can
+          browse and chat in the meantime.
         </div>
         <a class="btn btn-primary" routerLink="/login" [queryParams]="{ returnUrl: returnUrl }">Log in</a>
       } @else {

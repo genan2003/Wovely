@@ -29,6 +29,27 @@
 		</dependencies>
 	</dependencyManagement>
 	<dependencies>
+		<!-- Observability (PLAN.md 10.1, ADR 0012): traces, metrics and logs over OTLP; off unless OTEL_EXPORTER_OTLP_ENDPOINT -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-opentelemetry</artifactId>
+			<exclusions>
+				<!-- OkHttp 5 clashes with MockWebServer (OkHttp 4) in tests; the JDK HttpClient sender needs nothing extra -->
+				<exclusion>
+					<groupId>io.opentelemetry</groupId>
+					<artifactId>opentelemetry-exporter-sender-okhttp</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
+		<dependency>
+			<groupId>io.opentelemetry</groupId>
+			<artifactId>opentelemetry-exporter-sender-jdk</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-micrometer-tracing-test</artifactId>
+			<scope>test</scope>
+		</dependency>
 		<dependency>
 			<groupId>org.springframework.cloud</groupId>
 			<artifactId>spring-cloud-starter-gateway-server-webflux</artifactId>

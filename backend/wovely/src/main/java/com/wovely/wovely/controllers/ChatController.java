@@ -69,12 +69,21 @@ public class ChatController {
         if (!userRepository.existsById(message.receiverId())) {
             throw ApiException.badRequest("Receiver not found");
         }
-        ChatMessage saved = chatMessageRepository.save(new ChatMessage(
+        ChatMessage toSave = new ChatMessage(
             me.getId(),
             message.receiverId(),
             message.productId(),
             message.productThumbnail(),
-            message.content().strip()));
+            message.content().strip());
+        // For the notification inbox and the email digest, stored with the message itself (PLAN.md 8.3)
+        toSave.setId(new org.bson.types.ObjectId().toHexString());
+        String eventId = toSave.getId() + ":sent";
+        toSave.getOutbox().add(com.wovely.common.events.outbox.OutboxEvent.of(
+                com.wovely.common.events.MessageSent.EXCHANGE, com.wovely.common.events.MessageSent.ROUTING_KEY, eventId,
+                new com.wovely.common.events.MessageSent(eventId, toSave.getId(), me.getId(), me.getUsername(),
+                        message.receiverId(), message.productId(),
+                        com.wovely.common.events.MessageSent.preview(toSave.getContent()), java.time.Instant.now())));
+        ChatMessage saved = chatMessageRepository.save(toSave);
         chatNotifier.messageSent(saved);
         return new ResponseEntity<>(saved, HttpStatus.CREATED);
     }

@@ -10,6 +10,10 @@ import java.time.LocalDateTime;
 public class ChatMessage {
     @Id
     private String id;
+
+    /** Notification events written with this document and published by the outbox relay (PLAN.md 8.3, ADR 0009). */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private java.util.List<com.wovely.common.events.outbox.OutboxEvent> outbox = new java.util.ArrayList<>();
     private String senderId;
     private String receiverId;
     private String productId;
@@ -95,5 +99,17 @@ public class ChatMessage {
 
     public void setRead(boolean read) {
         isRead = read;
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public java.util.List<com.wovely.common.events.outbox.OutboxEvent> getOutbox() {
+        if (outbox == null) {
+            outbox = new java.util.ArrayList<>();
+        }
+        return outbox;
+    }
+
+    public void setOutbox(java.util.List<com.wovely.common.events.outbox.OutboxEvent> outbox) {
+        this.outbox = outbox == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(outbox);
     }
 }

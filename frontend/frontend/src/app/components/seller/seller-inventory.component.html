@@ -4,7 +4,11 @@
             <h1>Inventory</h1>
             <p class="subtitle">Everything you have listed, and what’s running low.</p>
         </div>
-        <button type="button" class="btn btn-primary" (click)="openAddDialog()">Add product</button>
+        <button type="button" class="btn btn-primary" (click)="openAddDialog()" [disabled]="!auth.emailVerified()"
+                [attr.aria-describedby]="auth.emailVerified() ? null : 'add-verify-hint'">Add product</button>
+        @if (!auth.emailVerified()) {
+          <p class="small mb-0" id="add-verify-hint">Confirm your email address to publish listings.</p>
+        }
     </header>
 
     <dl class="stock-strip">

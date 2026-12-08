@@ -35,6 +35,8 @@ export class CartComponent implements OnInit {
   public cartService = inject(CartService);
   private orderService = inject(OrderService);
   private auth = inject(AuthService);
+  /** PLAN.md 9.1: checkout needs a confirmed email address. */
+  protected readonly emailVerified = this.auth.emailVerified;
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private favoriteService = inject(FavoriteService);

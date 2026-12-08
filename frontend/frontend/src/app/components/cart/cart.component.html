@@ -156,11 +156,15 @@
               <button
                 class="btn btn-dark w-100 checkout-btn rounded-pill py-3 fw-bold shadow-sm"
                 (click)="checkout(group)"
-                [disabled]="isCheckingOut() || !selectedAddressId() || !canAfford(group) || !group.selectedShipping"
+                [disabled]="isCheckingOut() || !selectedAddressId() || !canAfford(group) || !group.selectedShipping || !emailVerified()"
+                [attr.aria-describedby]="emailVerified() ? null : 'checkout-verify-hint'"
               >
                 <i class="bi bi-shield-lock-fill me-2"></i>
                 {{ isCheckingOut() ? 'Processing Securely...' : 'Checkout for this Shop' }}
               </button>
+              @if (!emailVerified()) {
+                <p class="small mt-2 mb-0" id="checkout-verify-hint">Confirm your email address to check out: the link is in your inbox.</p>
+              }
               <div class="secure-badge mt-3">
                 <i class="bi bi-lock-fill"></i>
                 <span>Secured by WovelyEscrow</span>

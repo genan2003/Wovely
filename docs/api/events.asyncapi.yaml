@@ -6,7 +6,9 @@ info:
     Events between Wovely services over RabbitMQ topic exchanges (PLAN.md Phase 8). Every publisher uses the
     outbox pattern of ADR 0001: the outbox mark is written in the same single-document update as the state
     change, and a relay publishes with publisher confirms. Delivery is at least once, so consumers must be
-    idempotent (by `version` or by message id). Payload records live in `backend/common`
+    idempotent (by `version` or by message id). Core and products also write notification events into an
+    `outbox` list inside the changed document itself (PLAN.md 8.3, ADR 0009: atomic on a standalone MongoDB);
+    `EmbeddedOutboxRelay` publishes them and removes each one after the confirm. Message id = `eventId`. Payload records live in `backend/common`
     (`com.wovely.common.events`).
 defaultContentType: application/json
 
@@ -54,6 +56,51 @@ channels:
         exchange: { name: wovely.products, type: topic, durable: true, autoDelete: false }
     messages:
       productChanged: { $ref: '#/components/messages/ProductChanged' }
+  orderStatusChanged:
+    address: order.status-changed
+    description: Topic exchange `wovely.core`, routing key `order.status-changed`. Owner is core (PLAN 8.3, ADR 0009).
+    bindings:
+      amqp:
+        is: routingKey
+        exchange: { name: wovely.core, type: topic, durable: true, autoDelete: false }
+    messages:
+      orderStatusChanged: { $ref: '#/components/messages/OrderStatusChanged' }
+  returnStatusChanged:
+    address: return.status-changed
+    description: Topic exchange `wovely.core`, routing key `return.status-changed`. Owner is core (PLAN 8.3, ADR 0009).
+    bindings:
+      amqp:
+        is: routingKey
+        exchange: { name: wovely.core, type: topic, durable: true, autoDelete: false }
+    messages:
+      returnStatusChanged: { $ref: '#/components/messages/ReturnStatusChanged' }
+  penaltyApplied:
+    address: user.penalty-applied
+    description: Topic exchange `wovely.core`, routing key `user.penalty-applied`. Owner is core (PLAN 8.3, ADR 0009).
+    bindings:
+      amqp:
+        is: routingKey
+        exchange: { name: wovely.core, type: topic, durable: true, autoDelete: false }
+    messages:
+      penaltyApplied: { $ref: '#/components/messages/PenaltyApplied' }
+  messageSent:
+    address: chat.message-sent
+    description: Topic exchange `wovely.core`, routing key `chat.message-sent`. Owner is core (PLAN 8.3, ADR 0009).
+    bindings:
+      amqp:
+        is: routingKey
+        exchange: { name: wovely.core, type: topic, durable: true, autoDelete: false }
+    messages:
+      messageSent: { $ref: '#/components/messages/MessageSent' }
+  listingModerated:
+    address: listing.moderated
+    description: Topic exchange `wovely.products`, routing key `listing.moderated`. Owner is products (PLAN 8.3, ADR 0009).
+    bindings:
+      amqp:
+        is: routingKey
+        exchange: { name: wovely.products, type: topic, durable: true, autoDelete: false }
+    messages:
+      listingModerated: { $ref: '#/components/messages/ListingModerated' }
 
 operations:
   publishStockChanged:
@@ -88,6 +135,46 @@ operations:
     action: receive
     channel: { $ref: '#/channels/stockChanged' }
     summary: Search keeps `inStock` in its index, guarded by the stock `version` (queue search.stock-changed).
+  publishOrderStatusChanged:
+    action: send
+    channel: { $ref: '#/channels/orderStatusChanged' }
+    summary: Core, in the same write as the order (OrderService#transition), also for a new order (from = null).
+  consumeOrderStatusChanged:
+    action: receive
+    channel: { $ref: '#/channels/orderStatusChanged' }
+    summary: Notifications turns it into inbox entries and emails, deduped by message id (queue notifications.orderStatusChanged).
+  publishReturnStatusChanged:
+    action: send
+    channel: { $ref: '#/channels/returnStatusChanged' }
+    summary: Core, when a return is opened (from = null) or changes status (ReturnService).
+  consumeReturnStatusChanged:
+    action: receive
+    channel: { $ref: '#/channels/returnStatusChanged' }
+    summary: Notifications turns it into inbox entries and emails, deduped by message id (queue notifications.returnStatusChanged).
+  publishPenaltyApplied:
+    action: send
+    channel: { $ref: '#/channels/penaltyApplied' }
+    summary: Core, when an admin applies a strike or a status (UserPenaltyService).
+  consumePenaltyApplied:
+    action: receive
+    channel: { $ref: '#/channels/penaltyApplied' }
+    summary: Notifications turns it into inbox entries and emails, deduped by message id (queue notifications.penaltyApplied).
+  publishMessageSent:
+    action: send
+    channel: { $ref: '#/channels/messageSent' }
+    summary: Core, for every chat message (ChatController); the live push stays on STOMP.
+  consumeMessageSent:
+    action: receive
+    channel: { $ref: '#/channels/messageSent' }
+    summary: Notifications turns it into inbox entries and emails, deduped by message id (queue notifications.messageSent).
+  publishListingModerated:
+    action: send
+    channel: { $ref: '#/channels/listingModerated' }
+    summary: Products, when an admin approves, rejects or asks for changes (ListingService#moderate).
+  consumeListingModerated:
+    action: receive
+    channel: { $ref: '#/channels/listingModerated' }
+    summary: Notifications turns it into inbox entries and emails, deduped by message id (queue notifications.listingModerated).
 
 components:
   messages:
@@ -115,6 +202,36 @@ components:
       correlationId: { location: $message.header#/message_id }
       description: "Message id `<productId>:<version>`. State transfer: the whole listing, never a delta, no stock."
       payload: { $ref: '#/components/schemas/ProductChanged' }
+    OrderStatusChanged:
+      name: OrderStatusChanged
+      contentType: application/json
+      correlationId: { location: $message.header#/message_id }
+      description: "Message id `<eventId>`. An order changed status. Ids only, no personal data."
+      payload: { $ref: '#/components/schemas/OrderStatusChanged' }
+    ReturnStatusChanged:
+      name: ReturnStatusChanged
+      contentType: application/json
+      correlationId: { location: $message.header#/message_id }
+      description: "Message id `<eventId>`. A return was opened or changed status. Ids only, no personal data."
+      payload: { $ref: '#/components/schemas/ReturnStatusChanged' }
+    PenaltyApplied:
+      name: PenaltyApplied
+      contentType: application/json
+      correlationId: { location: $message.header#/message_id }
+      description: "Message id `<eventId>`. A strike or an account status change. Ids only, no personal data."
+      payload: { $ref: '#/components/schemas/PenaltyApplied' }
+    MessageSent:
+      name: MessageSent
+      contentType: application/json
+      correlationId: { location: $message.header#/message_id }
+      description: "Message id `<eventId>`. A chat message, for the inbox and the email digest. Ids only, no personal data."
+      payload: { $ref: '#/components/schemas/MessageSent' }
+    ListingModerated:
+      name: ListingModerated
+      contentType: application/json
+      correlationId: { location: $message.header#/message_id }
+      description: "Message id `<eventId>`. An admin's decision on a listing. Ids only, no personal data."
+      payload: { $ref: '#/components/schemas/ListingModerated' }
   schemas:
     StockChanged:
       type: object
@@ -183,4 +300,67 @@ components:
         ownerId: { type: string }
         attachedTo: { type: string, description: "What uses the photo, e.g. listing:<productId>" }
         hasEmbedding: { type: boolean, description: false while only the pHash is known (vision down) }
+        occurredAt: { type: string, format: date-time }
+    OrderStatusChanged:
+      type: object
+      required: [eventId, orderId, orderNumber, buyerId, sellerId, to, actorRole, actorId, occurredAt]
+      properties:
+        eventId: { type: string }
+        orderId: { type: string }
+        orderNumber: { type: string }
+        buyerId: { type: string }
+        sellerId: { type: string }
+        from: { type: [string, 'null'], description: null for a new order }
+        to: { type: string }
+        actorRole: { type: string, enum: [BUYER, SELLER, ADMIN, SYSTEM] }
+        actorId: { type: string, description: "user id of whoever made the change, `system` for jobs" }
+        reason: { type: [string, 'null'] }
+        occurredAt: { type: string, format: date-time }
+    ReturnStatusChanged:
+      type: object
+      required: [eventId, returnId, orderId, buyerId, sellerId, to, actorId, occurredAt]
+      properties:
+        eventId: { type: string }
+        returnId: { type: string }
+        orderId: { type: string }
+        orderNumber: { type: [string, 'null'] }
+        buyerId: { type: string }
+        sellerId: { type: string }
+        from: { type: [string, 'null'], description: null when the return is opened }
+        to: { type: string, enum: [PICKED_UP, ARRIVED, INSPECTION, REFUNDED, DENIED] }
+        actorId: { type: string }
+        occurredAt: { type: string, format: date-time }
+    PenaltyApplied:
+      type: object
+      required: [eventId, userId, action, accountStatus, strikes, occurredAt]
+      properties:
+        eventId: { type: string }
+        userId: { type: string }
+        action: { type: string, enum: [STRIKE, STATUS] }
+        accountStatus: { type: string }
+        strikes: { type: integer, minimum: 0 }
+        suspendedUntil: { type: [string, 'null'], format: date-time }
+        occurredAt: { type: string, format: date-time }
+    MessageSent:
+      type: object
+      required: [eventId, messageId, senderId, senderName, receiverId, preview, occurredAt]
+      properties:
+        eventId: { type: string }
+        messageId: { type: string }
+        senderId: { type: string }
+        senderName: { type: string }
+        receiverId: { type: string }
+        productId: { type: [string, 'null'] }
+        preview: { type: string, maxLength: 140 }
+        occurredAt: { type: string, format: date-time }
+    ListingModerated:
+      type: object
+      required: [eventId, productId, productName, sellerId, status, occurredAt]
+      properties:
+        eventId: { type: string }
+        productId: { type: string }
+        productName: { type: string }
+        sellerId: { type: string }
+        status: { type: string, enum: [APPROVED, REJECTED, NEEDS_CHANGES] }
+        reason: { type: [string, 'null'] }
         occurredAt: { type: string, format: date-time }

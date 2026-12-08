@@ -15,6 +15,7 @@
 		<module>inventory</module>
 		<module>media</module>
 		<module>search</module>
+		<module>notifications</module>
 		<module>gateway</module>
 	</modules>
 </project>

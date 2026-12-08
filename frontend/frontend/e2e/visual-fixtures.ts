@@ -67,6 +67,9 @@ export const mainScreens: [string, string, Persona][] = [
   ['history', '/cart?tab=history', 'buyer'],
   ['settings', '/settings', 'buyer'],
   ['messages', '/messages', 'buyer'],
+  ['notifications', '/notifications', 'buyer'],
+  ['forgot password', '/forgot-password', 'guest'],
+  ['reset password', '/reset-password?token=e2e', 'guest'],
   ['maker', '/seller-profile/s-1', 'guest'],
   ['inventory', '/seller/inventory', 'seller'],
   ['seller orders', '/seller/orders', 'seller'],
@@ -81,6 +84,25 @@ export async function signIn(page: Page, persona: Persona): Promise<void> {
   if (persona === 'guest') return;
   const id = persona === 'seller' ? 's-1' : `${persona}-1`;
   await restoreSession(page, { id, username: id, roles: roles[persona], accessToken: 'e2e' });
+}
+
+/** Demo inbox (PLAN.md 8.3): one unread order update, one read listing decision. */
+export const inbox = [
+  { id: 'n-1', type: 'ORDER_UPDATE', title: 'Order ORD-1002 is on its way', body: 'Your order has been shipped. You can follow it from your orders.', link: '/cart?tab=shipped', read: false, createdAt: new Date().toISOString() },
+  { id: 'n-2', type: 'LISTING_MODERATION', title: '\u201cWillow basket\u201d is live', body: 'Your listing was approved and buyers can now find it.', link: '/seller/inventory', read: true, createdAt: '2026-11-01T10:00:00Z' },
+];
+export const notificationPreferences = {
+  language: 'en', chatDigest: true, lockedEmail: ['ACCOUNT'],
+  channels: { ORDER_UPDATE: ['EMAIL', 'IN_APP'], RETURN_UPDATE: ['EMAIL', 'IN_APP'], LISTING_MODERATION: ['EMAIL', 'IN_APP'], ACCOUNT: ['EMAIL', 'IN_APP'], CHAT: ['IN_APP'] },
+};
+
+/** An SSE response that sends `events` and ends (the SPA reconnects later, with back-off). */
+export function sse(route: import('@playwright/test').Route, events: { event: string; data: unknown }[] = []) {
+  return route.fulfill({
+    status: 200,
+    contentType: 'text/event-stream',
+    body: events.map((e) => `event:${e.event}\ndata:${JSON.stringify(e.data)}\n\n`).join(''),
+  });
 }
 
 /** Answers every API call with demo data; the catch-all is an empty list. */
@@ -112,11 +134,15 @@ export async function mockShop(page: Page): Promise<void> {
     [/^\/api\/user\/profile\//, { username: 'anapop', fullName: 'Ana Pop', city: 'Sibiu', makerStory: 'I weave willow.', workshopImageUrl: '' }],
     [/^\/api\/chat\/conversations\//, [conversation]],
     [/^\/api\/chat\/unread\//, [conversation]],
+    [/^\/api\/notifications$/, { items: inbox, page: 0, size: 20, total: inbox.length, unread: 1 }],
+    [/^\/api\/notifications\/preferences$/, notificationPreferences],
+    [/^\/api\/notifications\/unread-count$/, { count: 1 }],
   ];
   await page.route(/\/api\//, (route) => {
     const auth = fulfillAuth(page, route);
     if (auth) return auth;
     const path = new URL(route.request().url()).pathname;
+    if (path === '/api/notifications/stream') return sse(route, [{ event: 'unread', data: { count: 1 } }]);
     const match = routes.find(([pattern]) => pattern.test(path));
     return route.fulfill({ json: match ? match[1] : [] });
   });

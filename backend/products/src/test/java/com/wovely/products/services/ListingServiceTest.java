@@ -284,6 +284,34 @@ class ListingServiceTest {
     }
 
     @Test
+    void aSellerWithAnUnconfirmedEmailCannotListYet() {
+        JwtPrincipal unverified = new JwtPrincipal(SELLER, "seller", List.of("ROLE_SELLER"), false);
+        assertThatThrownBy(() -> service.create(namedAndPriced("Scarf", 1.0), unverified))
+            .isInstanceOf(ApiException.class).extracting("status").hasToString("403 FORBIDDEN");
+        verify(products, never()).save(any());
+    }
+
+    @Test
+    void aDecisionLeavesAListingModeratedForTheSeller() {
+        listing.setStatus(ListingService.PENDING);
+        Product saved = service.moderate("p-1", "REJECTED", "Blurry photos");
+
+        assertThat(saved.getModerationOutbox()).hasSize(1);
+        var e = saved.getModerationOutbox().get(0);
+        assertThat(e.exchange()).isEqualTo(com.wovely.common.events.ListingModerated.EXCHANGE);
+        assertThat(e.routingKey()).isEqualTo(com.wovely.common.events.ListingModerated.ROUTING_KEY);
+        assertThat(e.payload()).contains("\"productId\":\"p-1\"").contains("\"status\":\"REJECTED\"")
+                .contains("\"reason\":\"Blurry photos\"").contains("\"sellerId\":\"" + listing.getSellerId() + "\"");
+    }
+
+    @Test
+    void settingTheSameStatusOrAStatusThatIsNoDecisionAnnouncesNothing() {
+        listing.setStatus(ListingService.APPROVED);
+        assertThat(service.moderate("p-1", "APPROVED", null).getModerationOutbox()).isEmpty();
+        assertThat(service.moderate("p-1", "PENDING", null).getModerationOutbox()).isEmpty();
+    }
+
+    @Test
     void moderatingAnUnknownListingIs404() {
         when(products.findById("nope")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.moderate("nope", "APPROVED", null))

@@ -2,7 +2,7 @@
 !include <C4/C4_Container>
 title Wovely — containers (C4 level 2)
 
-' Derived from: docker-compose.yml, backend/gateway application.yml, frontend nginx.conf, ADR 0001–0003, 0006–0008
+' Derived from: docker-compose.yml, backend/gateway application.yml, frontend nginx.conf, ADR 0001–0003, 0006–0009
 LAYOUT_WITH_LEGEND()
 
 Person(buyer, "Buyer", "Browses, buys, reviews, chats")
@@ -21,8 +21,10 @@ System_Boundary(wovely, "Wovely") {
   Container(media, "Media service", "Spring Boot 4", "Pre-signed uploads, validation + EXIF stripping, imgproxy URLs; outbox relay")
   ContainerDb(garage, "Garage 2.5", "S3 object store", "Private bucket wovely-media: incoming/ (raw uploads), media/ (clean images)")
   Container(imgproxy, "imgproxy 4", "Image server", "Signed renditions (thumb/card/full) as AVIF/WebP; reads media/ only")
+  Container(notifications, "Notification service", "Spring Boot 4", "Inbox (live over SSE), per-user preferences, emails RO/EN (Thymeleaf), chat digest; idempotent per event id")
+  Container(mailpit, "Mailpit 1.34", "SMTP sink (dev/CI)", "Catches every email; web UI and HTTP API on :8025. Any SMTP relay in production")
   ContainerDb(mongo, "MongoDB 9", "Document DB", "Shared database wp2-project, one set of collections per service")
-  Container(rabbit, "RabbitMQ 4", "Message broker", "Exchanges wovely.inventory (StockChanged), wovely.products (ProductChanged), wovely.media (MediaReady, MediaAnalyzed); quorum queues + DLQs")
+  Container(rabbit, "RabbitMQ 4", "Message broker", "Exchanges wovely.core (OrderStatusChanged, ReturnStatusChanged, PenaltyApplied, MessageSent), wovely.inventory (StockChanged), wovely.products (ProductChanged, ListingModerated), wovely.media (MediaReady, MediaAnalyzed); quorum queues + DLQs")
   ContainerDb(redis, "Redis 7", "In-memory store", "Gateway rate-limit token buckets")
 }
 
@@ -35,6 +37,13 @@ Rel(gateway, products, "/api/products|categories|reviews/**")
 Rel(gateway, inventory, "/api/inventory/**")
 Rel(gateway, media, "/api/media/**")
 Rel(gateway, search, "/api/search/** (circuit breaker → 503 X-Search-Fallback), /api/admin/search/**")
+Rel(gateway, notifications, "/api/notifications/** (incl. SSE stream)")
+Rel(core, rabbit, "Publishes order, return, penalty, chat events (embedded outbox)", "AMQP, publisher confirms")
+Rel(products, rabbit, "Publishes ListingModerated (embedded outbox)", "AMQP, publisher confirms")
+Rel(rabbit, notifications, "Delivers notification events", "AMQP")
+Rel(notifications, core, "Contact for an email", "REST /internal/users/{id}/contact, API key")
+Rel(notifications, mailpit, "Sends emails", "SMTP")
+Rel(notifications, mongo, "notifications, notification_preferences, email_receipts")
 Rel(search, opensearch, "Scripted upserts, _search, _aliases", "HTTP/JSON")
 Rel(products, rabbit, "Publishes ProductChanged (outbox)", "AMQP, publisher confirms")
 Rel(rabbit, search, "Delivers ProductChanged, StockChanged", "AMQP")
@@ -56,7 +65,7 @@ Rel(products, inventory, "Register / set / restock / deactivate", "REST /interna
 Rel(products, core, "Verified purchase, audit", "REST /internal, API key")
 Rel(inventory, rabbit, "Publishes StockChanged", "AMQP, publisher confirms")
 Rel(rabbit, products, "Delivers StockChanged", "AMQP")
-Rel(core, mongo, "users, orders, wallets, chat…")
+Rel(core, mongo, "users, orders, returns, chat (+ outbox lists), wallets…")
 Rel(products, mongo, "products (+ outbox mark), reviews, categories")
 Rel(inventory, mongo, "inventory_items (+ outbox mark)")
 Rel(media, mongo, "media (+ outbox mark)")

@@ -18,7 +18,23 @@ class User {
   accountStatus : EAccountStatus
   suspendedUntil : Date
   effectiveStatus(now) : EAccountStatus
+  emailVerified : Boolean (null = before 9.1)
+  pendingEmail : String
+  isEmailVerified() : boolean
+  outbox : List<OutboxEvent>
 }
+class EmailToken {
+  tokenHash : SHA-256 (unique)
+  userId, email
+  purpose : EEmailTokenPurpose
+  expiresAt (TTL), usedAt
+}
+enum EEmailTokenPurpose {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+User "1" -- "0..*" EmailToken : userId
+EmailToken --> EEmailTokenPurpose
 class Role {
   name : ERole
 }

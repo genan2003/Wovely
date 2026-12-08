@@ -16,6 +16,10 @@ public class User {
     @Id
     private String id;
 
+    /** Notification events written with this document and published by the outbox relay (PLAN.md 8.3, ADR 0009). */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private java.util.List<com.wovely.common.events.outbox.OutboxEvent> outbox = new java.util.ArrayList<>();
+
     @NotBlank
     @Size(max = 20)
     private String username;
@@ -39,6 +43,11 @@ public class User {
     private java.util.Date suspendedUntil;
 
     private String fullName;
+
+    /** PLAN.md 9.1: {@code false} until the signup link is used; {@code null} = account from before 9.1 (verified). */
+    private Boolean emailVerified;
+    /** A new address waiting for its confirmation link (change of email). */
+    private String pendingEmail;
 
     // Seller profile fields
     private String makerStory;
@@ -189,5 +198,33 @@ public class User {
             return EAccountStatus.ACTIVE;
         }
         return accountStatus == null ? EAccountStatus.ACTIVE : accountStatus;
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public java.util.List<com.wovely.common.events.outbox.OutboxEvent> getOutbox() {
+        if (outbox == null) {
+            outbox = new java.util.ArrayList<>();
+        }
+        return outbox;
+    }
+
+    public void setOutbox(java.util.List<com.wovely.common.events.outbox.OutboxEvent> outbox) {
+        this.outbox = outbox == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(outbox);
+    }
+
+    public boolean isEmailVerified() {
+        return emailVerified == null || emailVerified;
+    }
+
+    public void setEmailVerified(boolean emailVerified) {
+        this.emailVerified = emailVerified;
+    }
+
+    public String getPendingEmail() {
+        return pendingEmail;
+    }
+
+    public void setPendingEmail(String pendingEmail) {
+        this.pendingEmail = pendingEmail;
     }
 }

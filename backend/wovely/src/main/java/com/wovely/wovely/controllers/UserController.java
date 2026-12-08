@@ -42,6 +42,8 @@ public class UserController {
                 profile.put("username", user.getUsername());
                 profile.put("fullName", user.getFullName());
                 profile.put("email", user.getEmail());
+                profile.put("emailVerified", user.isEmailVerified()); // PLAN.md 9.1
+                profile.put("pendingEmail", user.getPendingEmail());
                 profile.put("makerStory", user.getMakerStory());
                 profile.put("workshopImage", user.getWorkshopImage());
                 profile.put("workshopImageUrl", user.getWorkshopImageUrl());

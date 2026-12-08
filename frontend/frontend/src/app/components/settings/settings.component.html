@@ -44,6 +44,14 @@
     <app-address-book />
   </section>
 
+  <section class="settings-section" id="email">
+    <app-email-change />
+  </section>
+
+  <section class="settings-section" id="notifications">
+    <app-notification-preferences [seller]="!!isSeller()" />
+  </section>
+
   <section class="settings-section" id="wallet">
     <app-wallet-panel [seller]="!!isSeller()" />
   </section>

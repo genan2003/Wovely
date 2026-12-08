@@ -71,9 +71,11 @@ The browser only talks to nginx, which serves the Angular app and forwards `/api
 | Products service | Spring Boot 4 | 8082 | Catalog, categories, reviews, moderation |
 | Inventory service | Spring Boot 4 | 8083 | The single owner of stock |
 | Media service | Spring Boot 4 | 8084 | Photo uploads: pre-signed, validated, location data removed ([ADR 0006](docs/adr/0006-media-storage-garage-imgproxy.md)) |
+| Notification service | Spring Boot 4 | 8086 | Inbox with a live bell (SSE), emails in Romanian or English, per-user settings ([ADR 0009](docs/adr/0009-notifications-sse-smtp.md)) |
+| Mailpit | Mailpit 1.34 | 8025 (UI) | Catches every email in development, so nothing reaches a real inbox |
 | Garage | Garage 2.5 (S3) | — | Private object store for photos |
 | imgproxy | imgproxy 4 | — | Resized photos as AVIF/WebP under `/img/` |
-| RabbitMQ | RabbitMQ 4 | 15672 (UI) | Stock change and media events ([AsyncAPI](docs/api/events.asyncapi.yaml)) |
+| RabbitMQ | RabbitMQ 4 | 15672 (UI) | Stock, listing, media, order, return, account and chat events ([AsyncAPI](docs/api/events.asyncapi.yaml)) |
 | MongoDB | MongoDB 9 | 27017 | One shared database, `wp2-project` |
 
 Start with the [container diagram](docs/diagrams/c4/02-containers.puml), then see
@@ -101,7 +103,9 @@ You need Docker with Compose, and GNU Make.
    ```bash
    make seed
    ```
-4. Open <http://localhost:4200>.
+4. Open <http://localhost:4200>. Emails the site sends (account confirmation and password reset links, order
+   updates, listing decisions, chat digests) appear in Mailpit at <http://localhost:8025>. A new account must open its
+   confirmation link before it can check out or publish listings; the seeded accounts are already confirmed.
 
 With `SPRING_PROFILES_ACTIVE=dev` these accounts are created for you:
 
@@ -160,7 +164,7 @@ Import `postman/Wovely.postman_collection.json` with `postman/local.postman_envi
 
 Each running service serves Swagger UI: [core](http://localhost:8081/swagger-ui.html),
 [products](http://localhost:8082/swagger-ui.html), [inventory](http://localhost:8083/swagger-ui.html),
-[media](http://localhost:8084/swagger-ui.html).
+[media](http://localhost:8084/swagger-ui.html), [notifications](http://localhost:8086/swagger-ui.html).
 `make openapi` exports the specs to [`docs/api/`](docs/api/).
 
 ## Diagrams
@@ -170,12 +174,12 @@ The PlantUML sources are in [`docs/diagrams/`](docs/diagrams/). `make diagrams` 
 
 | Question | Diagrams |
 |---|---|
-| What is the system made of? | [Context](docs/diagrams/c4/01-context.puml), [containers](docs/diagrams/c4/02-containers.puml), components: [core](docs/diagrams/c4/03-components-core.puml), [products](docs/diagrams/c4/04-components-products.puml), [inventory](docs/diagrams/c4/05-components-inventory.puml) |
+| What is the system made of? | [Context](docs/diagrams/c4/01-context.puml), [containers](docs/diagrams/c4/02-containers.puml), components: [core](docs/diagrams/c4/03-components-core.puml), [products](docs/diagrams/c4/04-components-products.puml), [inventory](docs/diagrams/c4/05-components-inventory.puml), [notifications](docs/diagrams/c4/08-components-notifications.puml) |
 | How is it deployed and organised? | [Docker Compose](docs/diagrams/deployment/docker-compose.puml), [backend packages](docs/diagrams/package/backend-packages.puml), [frontend structure](docs/diagrams/package/frontend-structure.puml) |
 | Who can do what? | [Buyer](docs/diagrams/usecase/buyer.puml), [seller](docs/diagrams/usecase/seller.puml), [admin](docs/diagrams/usecase/admin.puml) |
 | What data is there? | Classes: [core](docs/diagrams/class/domain-core.puml), [products](docs/diagrams/class/domain-products.puml), [inventory](docs/diagrams/class/domain-inventory.puml); [MongoDB collections](docs/diagrams/er/mongo-collections.puml) |
 | What states can things be in? | [Order](docs/diagrams/state/order-status.puml), [account](docs/diagrams/state/account-status.puml), [listing](docs/diagrams/state/product-status.puml), [return](docs/diagrams/state/return-status.puml) |
-| How do the main flows work? | [Log in](docs/diagrams/sequence/login-jwt.puml), [register](docs/diagrams/sequence/register.puml), [checkout](docs/diagrams/sequence/checkout-stock-deduction.puml), [cancel and restock](docs/diagrams/sequence/cancel-auto-restock.puml), [admin intervention](docs/diagrams/sequence/admin-order-intervention-audit.puml), [return](docs/diagrams/sequence/return-request.puml), [chat](docs/diagrams/sequence/chat-messaging.puml), [report and moderate](docs/diagrams/sequence/report-and-moderation.puml), [product approval](docs/diagrams/sequence/product-approval.puml), [manual sale](docs/diagrams/sequence/seller-manual-order.puml), [verified review](docs/diagrams/sequence/verified-review.puml) |
+| How do the main flows work? | [Log in](docs/diagrams/sequence/login-jwt.puml), [register](docs/diagrams/sequence/register.puml), [checkout](docs/diagrams/sequence/checkout-stock-deduction.puml), [cancel and restock](docs/diagrams/sequence/cancel-auto-restock.puml), [admin intervention](docs/diagrams/sequence/admin-order-intervention-audit.puml), [return](docs/diagrams/sequence/return-request.puml), [chat](docs/diagrams/sequence/chat-messaging.puml), [report and moderate](docs/diagrams/sequence/report-and-moderation.puml), [product approval](docs/diagrams/sequence/product-approval.puml), [manual sale](docs/diagrams/sequence/seller-manual-order.puml), [verified review](docs/diagrams/sequence/verified-review.puml), [notifications](docs/diagrams/sequence/notification-fanout.puml), [password reset](docs/diagrams/sequence/password-reset.puml) |
 | What are the step-by-step processes? | [Checkout](docs/diagrams/activity/checkout.puml), [returns](docs/diagrams/activity/return-flow.puml), [seller onboarding](docs/diagrams/activity/seller-onboarding.puml) |
 
 ## Project documents

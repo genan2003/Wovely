@@ -32,6 +32,7 @@ import { apiErrorMessage } from '../../services/toast.service';
           @if (showError('password')) {
             <p class="field-error" id="password-error">Enter your password.</p>
           }
+          <p class="forgot"><a routerLink="/forgot-password">Forgot your password?</a></p>
         </div>
 
         @if (errorMessage(); as message) {
@@ -56,6 +57,7 @@ import { apiErrorMessage } from '../../services/toast.service';
     .field-error { margin: var(--wv-space-1) 0 0; font-size: var(--wv-text-sm); color: var(--wv-danger); }
     .btn { width: 100%; }
     .switch { margin-top: var(--wv-space-5); color: var(--wv-ink-soft); }
+    .forgot { margin: var(--wv-space-2) 0 0; font-size: var(--wv-text-sm); }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

@@ -39,6 +39,35 @@
 			<artifactId>spring-boot-starter-data-mongodb</artifactId>
 			<optional>true</optional>
 		</dependency>
+		<!-- Only for com.wovely.common.events.outbox (PLAN.md 8.3); publishers bring RabbitMQ and MongoDB themselves -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-amqp</artifactId>
+			<optional>true</optional>
+		</dependency>
+		<!-- Observability (PLAN.md 10.1, ADR 0012): Micrometer Observation + OpenTelemetry over OTLP; export is off unless
+		     OTEL_EXPORTER_OTLP_ENDPOINT is set (ObservabilityDefaults) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-opentelemetry</artifactId>
+			<exclusions>
+				<!-- OkHttp 5 clashes with MockWebServer (OkHttp 4) in tests; the JDK HttpClient sender needs nothing extra -->
+				<exclusion>
+					<groupId>io.opentelemetry</groupId>
+					<artifactId>opentelemetry-exporter-sender-okhttp</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
+		<dependency>
+			<groupId>io.opentelemetry</groupId>
+			<artifactId>opentelemetry-exporter-sender-jdk</artifactId>
+		</dependency>
+		<!-- Logback → OTLP logs; not managed by the Boot BOM, pinned to the instrumentation line of OpenTelemetry 1.55 -->
+		<dependency>
+			<groupId>io.opentelemetry.instrumentation</groupId>
+			<artifactId>opentelemetry-logback-appender-1.0</artifactId>
+			<version>2.21.0-alpha</version>
+		</dependency>
 		<!-- OpenAPI 3 docs + Swagger UI for every service (PLAN.md 4.5) -->
 		<dependency>
 			<groupId>org.springdoc</groupId>

@@ -12,6 +12,10 @@ public class Order {
     @Id
     private String id;
 
+    /** Notification events written with this document and published by the outbox relay (PLAN.md 8.3, ADR 0009). */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private java.util.List<com.wovely.common.events.outbox.OutboxEvent> outbox = new java.util.ArrayList<>();
+
     @Field("order_number")
     private String orderNumber;
 
@@ -374,6 +378,24 @@ public class Order {
             statusHistory.addAll(derivedTimeline(change.from()));
         }
         statusHistory.add(change);
+        announce(change);
+    }
+
+    /**
+     * Queues an {@link com.wovely.common.events.OrderStatusChanged} for this change in the order's own outbox, so it
+     * is stored by the same save as the status (PLAN.md 8.3). A new order gets its id here, before its first save.
+     */
+    private void announce(OrderStatusChange change) {
+        if (id == null) {
+            id = new org.bson.types.ObjectId().toHexString();
+        }
+        String eventId = java.util.UUID.randomUUID().toString();
+        var event = new com.wovely.common.events.OrderStatusChanged(eventId, id, orderNumber, buyerId, sellerId,
+                change.from() == null ? null : change.from().name(), change.to().name(), change.actorRole(),
+                change.actorId(), change.reason(), change.at() == null ? java.time.Instant.now() : change.at().toInstant());
+        getOutbox().add(com.wovely.common.events.outbox.OutboxEvent.of(
+                com.wovely.common.events.OrderStatusChanged.EXCHANGE,
+                com.wovely.common.events.OrderStatusChanged.ROUTING_KEY, eventId, event));
     }
 
     /**
@@ -409,5 +431,17 @@ public class Order {
 
     private String reasonFor(EOrderStatus s) {
         return s == EOrderStatus.CANCELLED ? cancellationReason : s == EOrderStatus.REFUNDED ? refundReason : null;
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public java.util.List<com.wovely.common.events.outbox.OutboxEvent> getOutbox() {
+        if (outbox == null) {
+            outbox = new java.util.ArrayList<>();
+        }
+        return outbox;
+    }
+
+    public void setOutbox(java.util.List<com.wovely.common.events.outbox.OutboxEvent> outbox) {
+        this.outbox = outbox == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(outbox);
     }
 }

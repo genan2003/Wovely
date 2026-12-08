@@ -2,7 +2,7 @@
 !include ../_theme.puml
 title MongoDB collections in wp2-project
 
-' Derived from: @Document annotations in backend/{wovely,products,inventory,media} and wovely clients/InventoryClient.
+' Derived from: @Document annotations in backend/{wovely,products,inventory,media,notifications} and wovely clients/InventoryClient.
 ' MongoDB enforces none of these links: apart from users.roles (@DBRef) they are plain ids kept by the services.
 hide circle
 left to right direction
@@ -17,6 +17,18 @@ package "core service" {
     addresses : embedded
     workshopImage : embedded {mediaId, alt, urls}
     accountStatus, strikes
+    outbox : embedded[] OutboxEvent (PenaltyApplied)
+    emailVerified, pendingEmail (PLAN 9.1)
+  }
+  entity email_tokens {
+    * _id
+    --
+    * tokenHash <<unique>> (SHA-256)
+    * userId <<indexed>>
+    * purpose : VERIFY_EMAIL | RESET_PASSWORD
+    email
+    expiresAt <<TTL>>
+    usedAt (single use)
   }
   entity roles {
     * _id
@@ -45,6 +57,7 @@ package "core service" {
     paidCents, walletRefundedCents, payoutCents
     * status
     status_history : embedded[]\n{from, to, at, actorRole, actorId, reason}
+    outbox : embedded[] OutboxEvent (PLAN 8.3)
   }
   entity return_requests {
     * _id
@@ -54,6 +67,7 @@ package "core service" {
     * sellerId
     items : embedded[] {…, priceCents}
     totalCents
+    outbox : embedded[] OutboxEvent
   }
   entity wallets {
     * _id = userId
@@ -74,6 +88,7 @@ package "core service" {
     * senderId
     * receiverId
     productId
+    outbox : embedded[] OutboxEvent (MessageSent)
   }
   entity reports {
     * _id
@@ -115,6 +130,7 @@ package "products service" {
     legacyImageUrl, imageMigrationError
     stockQuantity, stockVersion
     contentVersion, outboxPending (ProductChanged outbox, PLAN 8.2)
+    moderationOutbox : embedded[] OutboxEvent (ListingModerated, PLAN 8.3)
     index (status, category)
     index (sellerId, status)
   }
@@ -154,6 +170,32 @@ package "media service" {
   }
 }
 
+package "notification service" {
+  entity notifications {
+    * _id
+    --
+    * userId
+    * type, templateKey
+    * title, body, link (rendered ro/en)
+    read, createdAt, digestedAt
+    * eventId
+    index (userId, createdAt)
+    unique (eventId, userId)
+  }
+  entity notification_preferences {
+    * _id = userId
+    --
+    language : ro | en
+    channels : {type → [IN_APP, EMAIL]}
+    chatDigest
+  }
+  entity email_receipts {
+    * _id = eventId:userId
+    --
+    sentAt <<TTL 30 d>>
+  }
+}
+
 package "inventory service" {
   entity inventory_items {
     * _id
@@ -172,7 +214,11 @@ package "inventory service" {
 }
 
 users }o--|{ roles
+users ||--o{ notifications : userId
+users ||--o| notification_preferences
+notifications ||--o| email_receipts : eventId:userId
 users ||--o{ refresh_tokens
+users ||--o{ email_tokens
 users ||--|| wallets
 users ||--o{ orders
 orders ||--o{ return_requests

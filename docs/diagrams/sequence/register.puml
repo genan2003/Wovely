@@ -3,7 +3,8 @@
 title Register a new account
 
 ' Derived from: frontend register.component.ts, services/auth.service.ts; gateway application.yml;
-' wovely AuthController#registerUser, payload/request/SignupRequest
+' wovely AuthController#registerUser, payload/request/SignupRequest; AccountService, EmailTokenService,
+' AccountMailClient; notifications AccountEmailController (PLAN.md 9.1)
 autonumber
 actor "Visitor" as U
 participant "Angular SPA" as Web
@@ -11,8 +12,11 @@ participant "Gateway" as GW
 box "core service :8081" #FAF6EF
   participant "AuthController" as Auth
   participant "PasswordEncoder" as Enc
+  participant "AccountService\nEmailTokenService" as Acc
 end box
-database "MongoDB\nusers, roles" as DB
+participant "Notification service\n/internal/emails/account" as Notif
+participant "SMTP (Mailpit)" as Smtp
+database "MongoDB\nusers, roles,\nemail_tokens" as DB
 
 U -> Web : username, email, password
 Web -> Web : reactive form validators
@@ -32,9 +36,29 @@ else roles contains anything but "user" / "seller"
 else new account
   Auth -> Enc : encode(password)
   Auth -> DB : findByName(ROLE_USER or ROLE_SELLER)
-  Auth -> DB : save(user)
+  Auth -> DB : save(user, emailVerified = false)
+  Auth -> Acc : sendVerification(user)
+  Acc -> DB : save(email_tokens: SHA-256 of a random\n256-bit token, VERIFY_EMAIL, expires 24 h)
+  Acc -> Notif : POST {userId, to, VERIFY_EMAIL, token}\n(service key; the token is never stored in clear)
+  Notif -> Smtp : "Confirm your email address"\n…/verify-email?token=…
+  note right of Acc : mail outage: logged, signup still succeeds;\nthe banner sends the link again
   Auth --> Web -- : 200 User registered successfully!
-  Web --> U : link to log in
+  Web --> U : "We sent a link to …"
+end
+
+== Later: the user opens the link ==
+U -> Web : /verify-email?token=…
+Web -> GW : POST /api/auth/verify-email {token}
+GW -> Auth : forward
+Auth -> Acc : verifyEmail(token)
+Acc -> DB : findAndModify(hash, VERIFY_EMAIL,\nusedAt = null, expiresAt > now) → usedAt = now
+alt no such token (used, expired, made up)
+  Auth --> Web : 400 This link is invalid or has expired
+else
+  Acc -> DB : user.emailVerified = true
+  Auth --> Web : 200 {emailVerified: true, email}
+  Web -> GW : POST /api/auth/refresh (if signed in)
+  note right of Web : new access token carries ev = true:\ncheckout and new listings unlock
 end
 
 note over Web, Auth

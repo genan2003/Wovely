@@ -1,0 +1,28 @@
+/* Shared by the verify-email, forgot-password and reset-password pages (PLAN.md 9.1); mirrors the login page. */
+.auth {
+  max-width: 26rem;
+  margin: var(--wv-space-7) auto var(--wv-space-8);
+  padding-inline: var(--wv-gutter);
+}
+h1 { margin-bottom: var(--wv-space-2); }
+.lede { color: var(--wv-ink-soft); margin-bottom: var(--wv-space-5); }
+.field { margin-bottom: var(--wv-space-4); }
+.field-error { margin: var(--wv-space-1) 0 0; font-size: var(--wv-text-sm); color: var(--wv-danger); }
+.hint { margin: var(--wv-space-1) 0 0; font-size: var(--wv-text-sm); color: var(--wv-ink-soft); }
+form .btn { width: 100%; }
+.switch { margin-top: var(--wv-space-5); color: var(--wv-ink-soft); }
+
+/* The one memorable mark: a seal stitched on when the address is confirmed */
+.seal {
+  display: inline-grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  margin-bottom: var(--wv-space-4);
+  border: 2px dashed var(--wv-eco);
+  border-radius: var(--wv-radius-pill);
+  background: var(--wv-eco-bg);
+  color: var(--wv-eco);
+  font-size: 1.6rem;
+}
+.seal--problem { border-color: var(--wv-danger); background: var(--wv-danger-bg); color: var(--wv-danger); }

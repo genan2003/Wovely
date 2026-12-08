@@ -29,6 +29,7 @@
 
     <div class="shell__actions">
       @if (isLoggedIn()) {
+        <app-notification-bell />
         <a class="shell__icon" routerLink="/messages" routerLinkActive="active"
            [attr.aria-label]="realtime.unreadCount() > 0 ? 'Messages, ' + realtime.unreadCount() + ' unread' : 'Messages'">
           <i class="bi bi-chat" aria-hidden="true"></i>
@@ -79,6 +80,7 @@
     </div>
   </nav>
 </header>
+<app-verify-email-banner />
 
 <main #main id="main" tabindex="-1">
   <router-outlet />

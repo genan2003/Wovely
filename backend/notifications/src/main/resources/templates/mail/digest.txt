@@ -1,0 +1,11 @@
+[(${greeting})],
+
+[(${intro})]
+[# th:each="m : ${messages}"]
+* [(${m.title})]: [(${m.body})][/]
+
+[(${cta})]: [(${link})]
+
+--
+[(${footer})]
+[# th:if="${settingsLink}"][(${settingsLink})][/]

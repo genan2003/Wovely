@@ -1,0 +1,48 @@
+@startuml 08-components-notifications
+!include <C4/C4_Component>
+title Notification service — components (C4 level 3)
+
+' Derived from: backend/notifications controllers/, services/, messaging/, realtime/, clients/, repository/; ADR 0009.
+LAYOUT_WITH_LEGEND()
+
+Container(gateway, "API gateway", "Spring Cloud Gateway", "/api/notifications/** (JWT pre-check, rate limit)")
+Container(rabbit, "RabbitMQ", "wovely.core, wovely.products", "notifications.* quorum queues (+ DLQs)")
+Container(core, "Core service", "Spring Boot", "GET /internal/users/{id}/contact")
+ContainerDb(mongo, "MongoDB", "wp2-project", "notifications, notification_preferences, email_receipts")
+Container(smtp, "SMTP", "Mailpit (dev/CI) or a relay", "")
+
+Container_Boundary(svc, "Notification service :8086") {
+  Component(api, "NotificationController", "REST /api/notifications", "Inbox page, unread count, read / read-all, preferences, SSE stream; caller from the JWT")
+  Component(listener, "NotificationEventsListener", "@RabbitListener", "Five events; malformed → DLQ; retries with back-off")
+  Component(router, "NotificationRouter", "Component", "Who hears what; never the actor; template key + args + link")
+  Component(delivery, "NotificationService", "Service", "Inbox insert (unique eventId+userId) → SSE push → email once (receipt)")
+  Component(prefs, "PreferencesService", "Service", "Type × channel, language ro/en, chat digest; account email locked on")
+  Component(inbox, "InboxService", "Service", "Pages, counts, marks read — scoped to the caller")
+  Component(texts, "MessageTexts", "i18n", "notifications_{ro,en}.properties")
+  Component(email, "EmailSender", "JavaMailSender + Thymeleaf", "templates/mail/{notification,digest}.{html,txt}")
+  Component(digest, "ChatDigestJob", "@Scheduled hourly", "Unread chat older than 10 min → one email per person")
+  Component(contacts, "UserContactClient", "HTTP client", "Email + name, cached 5 min; 404 → skip")
+  Component(sse, "SseHub", "SseEmitter registry", "Per-user streams; events notification / unread; heartbeat 25 s")
+}
+
+Rel(gateway, api, "REST, text/event-stream")
+Rel(rabbit, listener, "Delivers", "AMQP")
+Rel(listener, router, "route(event)")
+Rel(listener, delivery, "deliver(eventId, outgoing)")
+Rel(delivery, prefs, "get(userId)")
+Rel(delivery, texts, "render(key, args, lang)")
+Rel(delivery, sse, "publish / unread")
+Rel(delivery, contacts, "find(userId)")
+Rel(delivery, email, "send(...)")
+Rel(digest, contacts, "find(userId)")
+Rel(digest, email, "sendDigest(...)")
+Rel(api, inbox, "Uses")
+Rel(api, prefs, "Uses")
+Rel(api, sse, "subscribe(userId)")
+Rel(inbox, sse, "unread count to other tabs")
+Rel(contacts, core, "GET /internal/users/{id}/contact", "API key")
+Rel(email, smtp, "SMTP")
+Rel(delivery, mongo, "notifications, email_receipts")
+Rel(prefs, mongo, "notification_preferences")
+Rel(digest, mongo, "findDigestCandidates / markDigested")
+@enduml

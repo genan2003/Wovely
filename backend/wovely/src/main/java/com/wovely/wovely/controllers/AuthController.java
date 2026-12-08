@@ -62,6 +62,47 @@ public class AuthController {
     @Autowired
     AuthCookies authCookies;
 
+    @Autowired
+    com.wovely.wovely.services.AccountService accountService;
+
+    /** PLAN.md 9.1 bodies. */
+    public record TokenRequest(@jakarta.validation.constraints.NotBlank String token) {
+    }
+
+    public record ForgotPasswordRequest(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Email
+            @jakarta.validation.constraints.Size(max = 50) String email) {
+    }
+
+    public record ResetPasswordRequest(@jakarta.validation.constraints.NotBlank String token,
+            @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(min = 6, max = 40) String password) {
+    }
+
+    /** Confirms an email address from its link; works without a session (the link may open on another device). */
+    @PostMapping("/verify-email")
+    public java.util.Map<String, Object> verifyEmail(@Valid @RequestBody TokenRequest request) {
+        User user = accountService.verifyEmail(request.token());
+        return java.util.Map.of("message", "Your email address is confirmed", "emailVerified", true,
+                "email", user.getEmail());
+    }
+
+    /**
+     * Always 202 with the same body, whether or not the address has an account (no enumeration). The lookup and the
+     * email run off the request thread. The gateway limits this route harder than the rest of /api/auth.
+     */
+    @PostMapping("/forgot-password")
+    public ResponseEntity<MessageResponse> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        accountService.forgotPassword(request.email());
+        return ResponseEntity.accepted().body(new MessageResponse(
+                "If an account uses that address, we have sent it a link to choose a new password."));
+    }
+
+    /** Sets a new password from a reset link (30 min, single use) and signs the account out everywhere. */
+    @PostMapping("/reset-password")
+    public MessageResponse resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        accountService.resetPassword(request.token(), request.password());
+        return new MessageResponse("Your password is changed. Sign in with the new one.");
+    }
+
     @PostMapping("/signin")
     public ResponseEntity<JwtResponse> authenticateUser(@Valid @RequestBody LoginRequest loginRequest,
             HttpServletResponse response) {
@@ -118,6 +159,7 @@ public class AuthController {
     private JwtResponse session(UserDetailsImpl details, String accessToken) {
         List<String> roles = details.getAuthorities().stream().map(a -> a.getAuthority()).collect(Collectors.toList());
         return new JwtResponse(accessToken, details.getId(), details.getUsername(), details.getEmail(), roles)
+                .withEmailVerified(details.isEmailVerified())
                 .withExpiry(jwtUtils.getJwtExpirationMs());
     }
 
@@ -167,7 +209,9 @@ public class AuthController {
         }
 
         user.setRoles(roles);
-        userRepository.save(user);
+        user.setEmailVerified(false); // PLAN.md 9.1: confirmed by the emailed link
+        User saved = userRepository.save(user);
+        accountService.sendVerification(saved == null ? user : saved);
 
         return ResponseEntity.ok(new MessageResponse("User registered successfully!"));
     }

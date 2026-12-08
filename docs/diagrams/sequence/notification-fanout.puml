@@ -1,0 +1,55 @@
+@startuml notification-fanout
+!include ../_theme.puml
+title Order shipped → inbox, live bell and email (PLAN.md 8.3, ADR 0009)
+
+' Derived from: OrderService#transition, Order#recordStatusChange, CoreOutboxRelay, EmbeddedOutboxRelay,
+' NotificationEventsListener, NotificationRouter, NotificationService, SseHub, EmailSender, notification.service.ts
+actor Seller
+participant "SPA (seller)" as SellerSpa
+participant "Core\nOrderService" as Core
+database "MongoDB\norders" as Orders
+participant "CoreOutboxRelay\n(EmbeddedOutboxRelay)" as Relay
+queue "RabbitMQ\nwovely.core" as MQ
+participant "Notifications\nListener + Router" as Listener
+participant "NotificationService" as Delivery
+database "MongoDB\nnotifications,\nemail_receipts" as Inbox
+participant "SseHub" as Sse
+participant "SPA (buyer)\nNotificationService" as BuyerSpa
+participant "Core\n/internal/users/{id}/contact" as Contact
+participant "SMTP (Mailpit)" as Smtp
+
+BuyerSpa -> Sse : GET /api/notifications/stream\n(fetch, Authorization: Bearer …)
+Sse --> BuyerSpa : event: unread {count}
+
+Seller -> SellerSpa : Mark as shipped
+SellerSpa -> Core : PATCH /api/seller/orders/{id}/status SHIPPED
+Core -> Core : transition() → recordStatusChange()\nappends OrderStatusChanged to order.outbox
+Core -> Orders : save(order) — status, timeline and event in ONE write
+Core --> SellerSpa : 200
+
+loop every 500 ms
+  Relay -> Orders : find outbox.0 exists
+  Relay -> MQ : publish (message id = eventId), wait for confirm
+  Relay -> Orders : $pull outbox {eventId}
+end
+
+MQ -> Listener : OrderStatusChanged (PROCESSING → SHIPPED, actor = seller)
+Listener -> Listener : route: buyer hears "order.shipped.buyer"\n(the seller, as actor, is skipped)
+Listener -> Delivery : deliver(eventId, [buyer])
+Delivery -> Inbox : insert (unique eventId + userId)
+alt first delivery
+  Delivery -> Sse : publish(buyer, notification) + unread
+  Sse --> BuyerSpa : event: notification / event: unread
+  BuyerSpa -> BuyerSpa : bell count + aria-live announcement
+else redelivered event
+  Inbox --> Delivery : DuplicateKey → skip
+end
+Delivery -> Inbox : receipt eventId:buyer exists?
+alt no receipt and email allowed by preferences
+  Delivery -> Contact : contact(buyer) [cached 5 min, API key]
+  Delivery -> Smtp : multipart text + HTML (ro/en)
+  Delivery -> Inbox : save receipt
+else core or SMTP down
+  Delivery --> Listener : exception → retry 1 s, 2 s, 4 s → DLQ\n(the inbox entry stays)
+end
+@enduml

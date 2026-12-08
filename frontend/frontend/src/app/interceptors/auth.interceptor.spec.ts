@@ -68,7 +68,7 @@ describe('authInterceptor (PLAN.md 2.9, 11.2)', () => {
 
     expect(result).toEqual(['ok']);
     expect(auth.accessToken()).toBe('new-access');
-    expect(auth.user()).toEqual({ id: 'b-1', username: 'testuser', email: 't@w.ro', roles: [] });
+    expect(auth.user()).toEqual({ id: 'b-1', username: 'testuser', email: 't@w.ro', roles: [], emailVerified: true });
   });
 
   it('shares one refresh between concurrent 401s', () => {

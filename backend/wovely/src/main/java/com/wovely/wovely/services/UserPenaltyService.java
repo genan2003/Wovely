@@ -61,6 +61,13 @@ public class UserPenaltyService {
             default -> throw ApiException.badRequest("action must be STRIKE or STATUS");
         }
 
+        String eventId = java.util.UUID.randomUUID().toString();
+        user.getOutbox().add(com.wovely.common.events.outbox.OutboxEvent.of(
+                com.wovely.common.events.PenaltyApplied.EXCHANGE, com.wovely.common.events.PenaltyApplied.ROUTING_KEY,
+                eventId, new com.wovely.common.events.PenaltyApplied(eventId, user.getId(), request.getAction(),
+                        user.getAccountStatus().name(), user.getStrikes(),
+                        user.getSuspendedUntil() == null ? null : user.getSuspendedUntil().toInstant(),
+                        java.time.Instant.now()))); // same save as the penalty (PLAN.md 8.3)
         users.save(user);
         if (user.getAccountStatus() != EAccountStatus.ACTIVE) {
             refreshTokens.revokeAll(user.getId());

@@ -40,7 +40,7 @@ describe('AuthService', () => {
     req.flush(session);
 
     expect(auth.accessToken()).toBe('jwt-1');
-    expect(auth.user()).toEqual({ id: 'b-1', username: 'mara', email: 'm@w.ro', roles: ['ROLE_USER'] });
+    expect(auth.user()).toEqual({ id: 'b-1', username: 'mara', email: 'm@w.ro', roles: ['ROLE_USER'], emailVerified: true });
     const stored = JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage });
     expect(stored).not.toContain('jwt-1');
     expect(sessionStorage.length + localStorage.length).toBe(0);
@@ -123,5 +123,59 @@ describe('AuthService', () => {
     expect(sessionStorage.getItem('auth-user')).toBeNull();
     expect(sessionStorage.getItem('unrelated')).toBe('kept');
     expect(auth.isLoggedIn()).toBe(false);
+  });
+
+  // ------------------------------------------------------------------ PLAN.md 9.1
+
+  it('knows when the signed-in email address is not confirmed yet', () => {
+    const auth = setup();
+    auth.login('mara', 'pw').subscribe();
+    http.expectOne(SIGNIN).flush({ ...session, emailVerified: false });
+    expect(auth.emailVerified()).toBe(false);
+  });
+
+  it('counts guests and older servers as verified (nothing to nag about)', () => {
+    const auth = setup();
+    expect(auth.emailVerified()).toBe(true);
+    auth.login('mara', 'pw').subscribe();
+    http.expectOne(SIGNIN).flush(session);
+    expect(auth.emailVerified()).toBe(true);
+  });
+
+  it('confirms an address and, when signed in, renews the token so the new state counts at once', async () => {
+    setSessionCookie();
+    const auth = setup();
+    auth.login('mara', 'pw').subscribe();
+    http.expectOne(SIGNIN).flush({ ...session, emailVerified: false });
+
+    const done = firstValueFrom(auth.verifyEmail('tok'));
+    const verify = http.expectOne('/api/auth/verify-email');
+    expect(verify.request.body).toEqual({ token: 'tok' });
+    verify.flush({ message: 'ok', emailVerified: true, email: 'm@w.ro' });
+    http.expectOne(REFRESH).flush({ ...session, accessToken: 'jwt-2', emailVerified: true });
+    await done;
+
+    expect(auth.emailVerified()).toBe(true);
+    expect(auth.accessToken()).toBe('jwt-2');
+  });
+
+  it('confirms an address without a session too (the link may open on another device)', async () => {
+    const auth = setup();
+    const done = firstValueFrom(auth.verifyEmail('tok'));
+    http.expectOne('/api/auth/verify-email').flush({ message: 'ok', emailVerified: true, email: 'm@w.ro' });
+    await done;
+    http.expectNone(REFRESH);
+  });
+
+  it('asks for a reset link, resets, resends and changes the address on the right endpoints', () => {
+    const auth = setup();
+    auth.forgotPassword('m@w.ro').subscribe();
+    expect(http.expectOne('/api/auth/forgot-password').request.body).toEqual({ email: 'm@w.ro' });
+    auth.resetPassword('tok', 'new-secret').subscribe();
+    expect(http.expectOne('/api/auth/reset-password').request.body).toEqual({ token: 'tok', password: 'new-secret' });
+    auth.resendVerification().subscribe();
+    expect(http.expectOne('/api/user/me/verification-email').request.method).toBe('POST');
+    auth.changeEmail('new@w.ro', 'pw').subscribe();
+    expect(http.expectOne('/api/user/me/email').request.body).toEqual({ newEmail: 'new@w.ro', currentPassword: 'pw' });
   });
 });

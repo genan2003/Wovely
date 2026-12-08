@@ -46,6 +46,26 @@ class ChatControllerTest extends SecuredWebMvcTest {
     }
 
     @Test
+    void sentMessageCarriesAMessageSentEventForTheInbox() throws Exception {
+        when(chatMessageRepository.save(any(ChatMessage.class))).thenAnswer(inv -> inv.getArgument(0));
+        mvc.perform(post("/api/chat/send").header(AUTH, bearer(TestTokens.buyer())).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"receiverId\":\"" + TestTokens.SELLER_ID + "\",\"content\":\"  Is the blue one still available?  \"}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.outbox").doesNotExist());
+        ArgumentCaptor<ChatMessage> saved = ArgumentCaptor.forClass(ChatMessage.class);
+        verify(chatMessageRepository).save(saved.capture());
+        ChatMessage m = saved.getValue();
+        assertThat(m.getId()).isNotBlank();
+        assertThat(m.getOutbox()).hasSize(1);
+        var p = com.wovely.wovely.services.NotificationEventsTest.payload(m.getOutbox().get(0));
+        assertThat(p.path("messageId").asString()).isEqualTo(m.getId());
+        assertThat(p.path("senderId").asString()).isEqualTo(TestTokens.BUYER_ID);
+        assertThat(p.path("receiverId").asString()).isEqualTo(TestTokens.SELLER_ID);
+        assertThat(p.path("senderName").asString()).isNotBlank();
+        assertThat(p.path("preview").asString()).isEqualTo("Is the blue one still available?");
+    }
+
+    @Test
     void messageToUnknownUserOrEmptyContentIsBadRequest() throws Exception {
         mvc.perform(post("/api/chat/send").header(AUTH, bearer(TestTokens.buyer())).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"receiverId\":\"ghost\",\"content\":\"Hi\"}"))

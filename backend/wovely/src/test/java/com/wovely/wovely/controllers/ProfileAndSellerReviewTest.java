@@ -37,7 +37,9 @@ class ProfileAndSellerReviewTest extends SecuredWebMvcTest {
     void userCanReadAndUpdateOwnProfile() throws Exception {
         mvc.perform(get("/api/user/profile/" + TestTokens.BUYER_ID).header(AUTH, bearer(TestTokens.buyer())))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.username").value("testuser"));
+            .andExpect(jsonPath("$.username").value("testuser"))
+            .andExpect(jsonPath("$.emailVerified").value(true)) // PLAN.md 9.1: accounts from before 9.1 count as verified
+            .andExpect(jsonPath("$.password").doesNotExist());
         mvc.perform(put("/api/user/profile/" + TestTokens.BUYER_ID).header(AUTH, bearer(TestTokens.buyer()))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"city\":\"Sibiu\"}"))
             .andExpect(status().isOk());

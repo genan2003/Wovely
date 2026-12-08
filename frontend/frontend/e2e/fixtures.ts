@@ -88,7 +88,14 @@ export async function mockBackend(page: Page, overrides: Record<string, unknown>
     const auth = fulfillAuth(page, route);
     if (auth) return auth;
     const url = new URL(route.request().url());
-    const all: Record<string, unknown> = { '/api/public/delivery-options$': deliveryOptions, ...overrides };
+    if (url.pathname === '/api/notifications/stream' && !Object.keys(overrides).some((k) => k.includes('notifications/stream'))) {
+      return route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'event:unread\ndata:{"count":0}\n\n' });
+    }
+    const all: Record<string, unknown> = {
+      '/api/public/delivery-options$': deliveryOptions,
+      '/api/notifications$': { items: [], page: 0, size: 20, total: 0, unread: 0 },
+      ...overrides,
+    };
     for (const [pattern, body] of Object.entries(all)) {
       if (url.pathname.match(pattern)) {
         return route.fulfill({ json: body });

@@ -354,4 +354,20 @@ class OrderServiceTest {
         o.recomputeTotal();
         org.assertj.core.api.Assertions.assertThat(o.getTotalCents()).isEqualTo(1000L);
     }
+
+    // ---------------------------------------------------------------- PLAN.md 9.1
+
+    @Test
+    void anUnverifiedBuyerCannotCheckOutAndNoStockIsTouched() {
+        com.wovely.wovely.models.User u = new com.wovely.wovely.models.User("newbie", "newbie@wovely.test", "x");
+        u.setId("buyer-9");
+        u.setEmailVerified(false);
+        var buyer = com.wovely.wovely.security.services.UserDetailsImpl.build(u);
+        CreateOrderRequest request = new CreateOrderRequest();
+
+        assertThatThrownBy(() -> service.createOrder(request, buyer)).isInstanceOf(ApiException.class)
+            .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+        verify(inventoryClient, never()).reserve(anyString(), anyString(), anyInt());
+        verify(addressService, never()).resolveForCheckout(any(), any(), any());
+    }
 }
