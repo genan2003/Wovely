@@ -61,6 +61,9 @@ public class OrderService {
     @Autowired
     WalletService walletService;
 
+    @Autowired
+    CheckoutMetrics checkoutMetrics;
+
     /** Labels can be bought once the seller accepted the order and until it ships. */
     static final java.util.Set<EOrderStatus> LABELLABLE = java.util.EnumSet.of(EOrderStatus.CONFIRMED, EOrderStatus.PROCESSING);
 
@@ -344,6 +347,19 @@ public class OrderService {
      * All items must belong to one seller (the cart creates one order per seller).
      */
     public OrderDTO createOrder(CreateOrderRequest request, UserDetailsImpl buyer) {
+        CheckoutMetrics.Phase[] phase = { CheckoutMetrics.Phase.VALIDATING };
+        try {
+            OrderDTO placed = placeOrder(request, buyer, phase);
+            checkoutMetrics.record(CheckoutMetrics.Outcome.SUCCESS);
+            return placed;
+        } catch (RuntimeException e) {
+            checkoutMetrics.record(CheckoutMetrics.outcomeOf(e, phase[0])); // PLAN.md 10.1
+            throw e;
+        }
+    }
+
+    /** {@link #createOrder}; {@code phase[0]} tells the caller how far it got when it throws. */
+    private OrderDTO placeOrder(CreateOrderRequest request, UserDetailsImpl buyer, CheckoutMetrics.Phase[] phase) {
         if (!buyer.isEmailVerified()) { // PLAN.md 9.1
             throw ApiException.forbidden("Confirm your email address before checking out");
         }
@@ -398,12 +414,14 @@ public class OrderService {
         // Deduct stock first; compensate already-deducted lines if any line fails
         List<OrderItem> reduced = new ArrayList<>();
         try {
+            phase[0] = CheckoutMetrics.Phase.RESERVING_STOCK;
             for (OrderItem item : order.getItems()) {
                 reduceStockInServices(sellerId, item.getProductId(), item.getQuantity());
                 reduced.add(item);
             }
             // Need the id for the ledger line: save first, then charge; undo both if the buyer can't pay.
             order = orderRepository.save(order);
+            phase[0] = CheckoutMetrics.Phase.PAYING;
             try {
                 walletService.chargeOrder(order);
             } catch (RuntimeException payment) {

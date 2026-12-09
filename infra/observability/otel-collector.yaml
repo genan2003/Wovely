@@ -1,0 +1,62 @@
+# OpenTelemetry Collector (PLAN.md 10.1, ADR 0012): one entry point for every service's OTLP traces, metrics and
+# logs, fanned out to Tempo, Prometheus and Loki. Also scrapes RabbitMQ's built-in Prometheus endpoint (queue/DLQ depth).
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+      grpc:
+        endpoint: 0.0.0.0:4317
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: rabbitmq
+          scrape_interval: 15s
+          # per-object: one series per queue (rabbitmq_detailed_queue_messages{queue=...}) for the DLQ panel
+          metrics_path: /metrics/detailed
+          params:
+            family: [queue_coarse_metrics]
+          static_configs:
+            - targets: ["rabbitmq:15692"]
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 400
+    spike_limit_mib: 100
+  batch: {}
+  # Every series gets the service it came from as a label (service_name), for the per-service panels and alerts
+  transform/service-label:
+    metric_statements:
+      - context: datapoint
+        statements:
+          - set(datapoint.attributes["service_name"], resource.attributes["service.name"]) where resource.attributes["service.name"] != nil
+
+exporters:
+  otlphttp/tempo:
+    endpoint: http://tempo:4318
+  otlphttp/loki:
+    endpoint: http://loki:3100/otlp
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    translation_strategy: UnderscoreEscapingWithSuffixes
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/tempo]
+    metrics:
+      receivers: [otlp, prometheus]
+      processors: [memory_limiter, transform/service-label, batch]
+      exporters: [prometheus]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/loki]

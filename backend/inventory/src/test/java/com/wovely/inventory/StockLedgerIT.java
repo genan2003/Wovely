@@ -59,6 +59,33 @@ class StockLedgerIT extends AbstractMongoIT {
         assertThat(last.getOutboxPending()).isTrue();
     }
 
+    @Autowired io.micrometer.core.instrument.MeterRegistry meters;
+
+    private double reservations(String outcome) {
+        var c = meters.find("wovely.stock.reservations").tag("outcome", outcome).counter();
+        return c == null ? 0 : c.count();
+    }
+
+    @Test
+    void reserveCountsReservedAndInsufficient() { // PLAN.md 10.1: stock-out rate on the business dashboard
+        init(2);
+        double reserved = reservations("reserved");
+        double insufficient = reservations("insufficient");
+
+        ledger.reserve(product, seller, 2);
+        assertThatThrownBy(() -> ledger.reserve(product, seller, 1)).isInstanceOf(ApiException.class);
+
+        assertThat(reservations("reserved") - reserved).isEqualTo(1.0);
+        assertThat(reservations("insufficient") - insufficient).isEqualTo(1.0);
+    }
+
+    @Test
+    void reserveOfUnknownItemCountsUnknown() {
+        double unknown = reservations("unknown_item");
+        assertThatThrownBy(() -> ledger.reserve("nope-" + UUID.randomUUID(), seller, 1)).isInstanceOf(ApiException.class);
+        assertThat(reservations("unknown_item") - unknown).isEqualTo(1.0);
+    }
+
     @Test
     void reserveGuards() {
         init(2);

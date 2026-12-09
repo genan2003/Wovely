@@ -2,7 +2,7 @@
 !include ../_theme.puml
 title Deployment — docker compose (local / CI)
 
-' Derived from: docker-compose.yml, frontend/frontend/{nginx.conf,security-headers.conf}, infra/garage/garage.toml, backend/Dockerfile
+' Derived from: docker-compose.yml (incl. profile observability), infra/observability/*, frontend/frontend/{nginx.conf,security-headers.conf}, infra/garage/garage.toml, backend/Dockerfile
 left to right direction
 actor "Browser" as Browser
 node "Docker host" {
@@ -22,10 +22,18 @@ node "Docker host" {
   node "vision\nPython · :8000\n(internal only)" as vision
   node "notifications\n:8086" as notif
   node "mailpit\nv1.34.1 · SMTP :1025\nUI :8025" as mailpit
+  package "profile: observability\n(make up-observability)" as obsprofile {
+    node "otel-collector\ncontrib 0.166.0\nOTLP :4318" as otel
+    database "tempo\n3.1.1 · traces 48 h" as tempo
+    database "prometheus\nv3.16.0 · rules" as prom
+    database "loki\n3.7.11 · logs 7 d" as loki
+    node "grafana\n13.4.0 · :3000" as grafana
+  }
 }
 note right of gw
   Host ports: 4200 public;
-  8090, 8081-8086, 8025, 15672, 27017
+  8090, 8081-8086, 8025, 15672, 27017,
+  3000 (Grafana, profile only)
   bound to 127.0.0.1 only (tooling)
 end note
 note top of fe
@@ -81,4 +89,14 @@ core --> mongo
 prod --> mongo
 inv --> mongo
 media --> mongo
+actor "Developer" as Dev
+Dev --> grafana : http://localhost:3000\n(admin password from .env)
+core ..> otel : OTLP traces, metrics, logs\n(every service + gateway,\nonly if OTEL_EXPORTER_OTLP_ENDPOINT set)
+otel --> tempo : OTLP traces
+otel --> loki : OTLP logs (/otlp)
+prom --> otel : scrape :8889
+otel --> mq : scrape :15692 (queue depth)
+grafana --> prom
+grafana --> tempo
+grafana --> loki
 @enduml

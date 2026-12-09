@@ -14,15 +14,18 @@ import tools.jackson.databind.json.JsonMapper;
  * @param routingKey routing key
  * @param type       simple name of the event record, for logs and tools
  * @param payload    the event as JSON, exactly as it goes on the wire
- * @param occurredAt when the change happened
+ * @param occurredAt  when the change happened
+ * @param traceparent W3C trace context of the change (PLAN.md 10.1), {@code null} outside a trace or for events
+ *                    stored before it; the relay publishes under it so the trace continues
  */
 public record OutboxEvent(String eventId, String exchange, String routingKey, String type, String payload,
-        Instant occurredAt) {
+        Instant occurredAt, String traceparent) {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     public static OutboxEvent of(String exchange, String routingKey, String eventId, Object event) {
         return new OutboxEvent(eventId, exchange, routingKey, event.getClass().getSimpleName(),
-                JSON.writeValueAsString(event), Instant.now());
+                JSON.writeValueAsString(event), Instant.now(),
+                com.wovely.common.observability.TraceContext.currentTraceparent());
     }
 }

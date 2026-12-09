@@ -13,6 +13,9 @@ import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+
 import com.wovely.common.error.ApiException;
 import com.wovely.inventory.models.InventoryItem;
 
@@ -25,10 +28,20 @@ import com.wovely.inventory.models.InventoryItem;
 @Service
 public class StockLedger {
 
-    private final MongoTemplate mongo;
+    /** Reservation attempts by outcome (PLAN.md 10.1): {@code reserved}, {@code insufficient}, {@code unknown_item}. */
+    public static final String RESERVATIONS = "wovely.stock.reservations";
 
-    public StockLedger(MongoTemplate mongo) {
+    private final MongoTemplate mongo;
+    private final MeterRegistry meters;
+
+    public StockLedger(MongoTemplate mongo, MeterRegistry meters) {
         this.mongo = mongo;
+        this.meters = meters;
+    }
+
+    private void countReservation(String outcome) {
+        Counter.builder(RESERVATIONS).tag("outcome", outcome).description("Stock reservations by outcome")
+                .register(meters).increment();
     }
 
     /** Product details shown in the seller's inventory views (not authoritative for anything). */
@@ -73,10 +86,16 @@ public class StockLedger {
         if (updated == null) {
             InventoryItem current = find(productId, sellerId)
                     .filter(i -> !Boolean.FALSE.equals(i.getIsActive()))
-                    .orElseThrow(() -> ApiException.notFound("No stock record for product " + productId));
+                    .orElse(null);
+            if (current == null) {
+                countReservation("unknown_item");
+                throw ApiException.notFound("No stock record for product " + productId);
+            }
+            countReservation("insufficient");
             throw ApiException.conflict("Insufficient stock for product " + productId + " (available: "
                     + current.getStockQuantity() + ", requested: " + qty + ")");
         }
+        countReservation("reserved");
         return updated;
     }
 

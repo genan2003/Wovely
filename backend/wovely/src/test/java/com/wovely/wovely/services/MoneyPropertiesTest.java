@@ -63,6 +63,8 @@ class MoneyPropertiesTest {
     @Mock AddressService addressService;
     @Mock WalletService walletService;
     @Mock UserRepository userRepository;
+    @org.mockito.Spy CheckoutMetrics checkoutMetrics =
+            new CheckoutMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
     @InjectMocks OrderService service;
 
     /** A random cart: unit prices 0.01–999.99 RON, quantities 1–25, 1–6 lines, any delivery option. */

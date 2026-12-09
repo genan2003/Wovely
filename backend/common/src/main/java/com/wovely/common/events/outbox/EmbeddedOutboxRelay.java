@@ -18,11 +18,18 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 
+import com.wovely.common.observability.TraceContext;
+
+import io.opentelemetry.context.Scope;
+
 /**
  * Publishes the {@link OutboxEvent}s stored inside documents (PLAN.md 8.3, ADR 0009). For each document with a
  * non-empty outbox it sends the events in order, waits for the broker's confirm, then {@code $pull}s that event by id.
  * A failure stops the round and leaves the rest pending for the next one. A crash between the confirm and the pull
  * sends the event again: delivery is at least once and consumers dedupe on the message id.
+ * <p>
+ * Each event is sent under the trace context stored with it (PLAN.md 10.1), so the publish span and the consumers'
+ * spans belong to the request that made the change.
  */
 public class EmbeddedOutboxRelay {
 
@@ -73,10 +80,12 @@ public class EmbeddedOutboxRelay {
         props.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
         Message message = MessageBuilder.withBody(event.getString("payload").getBytes(StandardCharsets.UTF_8))
                 .andProperties(props).build();
-        rabbit.invoke(ops -> {
-            ops.send(event.getString("exchange"), event.getString("routingKey"), message);
-            ops.waitForConfirmsOrDie(CONFIRM_TIMEOUT_MS);
-            return null;
-        });
+        try (Scope ignored = TraceContext.parse(event.getString("traceparent")).makeCurrent()) {
+            rabbit.invoke(ops -> {
+                ops.send(event.getString("exchange"), event.getString("routingKey"), message);
+                ops.waitForConfirmsOrDie(CONFIRM_TIMEOUT_MS);
+                return null;
+            });
+        }
     }
 }

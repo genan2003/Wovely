@@ -2,12 +2,13 @@
 !include <C4/C4_Container>
 title Wovely — containers (C4 level 2)
 
-' Derived from: docker-compose.yml, backend/gateway application.yml, frontend nginx.conf, ADR 0001–0003, 0006–0009
+' Derived from: docker-compose.yml, backend/gateway application.yml, frontend nginx.conf, ADR 0001–0003, 0006–0009, 0012
 LAYOUT_WITH_LEGEND()
 
 Person(buyer, "Buyer", "Browses, buys, reviews, chats")
 Person(seller, "Seller", "Lists products, manages stock and orders")
 Person(admin, "Admin", "Moderates users, listings, orders")
+Person(dev, "Developer / operator", "Reads traces, metrics, logs and alerts")
 
 System_Boundary(wovely, "Wovely") {
   Container(web, "Web app", "Angular 21 SPA on nginx", "UI; same-origin /api and /ws, no hardcoded backend URLs; strict CSP + security headers")
@@ -26,6 +27,14 @@ System_Boundary(wovely, "Wovely") {
   ContainerDb(mongo, "MongoDB 9", "Document DB", "Shared database wp2-project, one set of collections per service")
   Container(rabbit, "RabbitMQ 4", "Message broker", "Exchanges wovely.core (OrderStatusChanged, ReturnStatusChanged, PenaltyApplied, MessageSent), wovely.inventory (StockChanged), wovely.products (ProductChanged, ListingModerated), wovely.media (MediaReady, MediaAnalyzed); quorum queues + DLQs")
   ContainerDb(redis, "Redis 7", "In-memory store", "Gateway rate-limit token buckets")
+}
+
+System_Boundary(obs, "Observability (Compose profile, ADR 0012)") {
+  Container(collector, "OTel Collector 0.166", "OpenTelemetry Collector contrib", "Receives OTLP from every service and the gateway; adds service_name; scrapes RabbitMQ queue depth")
+  ContainerDb(tempo, "Tempo 3.1", "Trace store", "One trace per request, across RabbitMQ (traceparent in messages and outbox events)")
+  ContainerDb(prometheus, "Prometheus 3.16", "Metrics + alert rules", "RED per endpoint, checkout outcomes, stock-outs, outbox lag, DLQ depth; OutboxLagHigh, High5xxRate")
+  ContainerDb(loki, "Loki 3.7", "Log store", "Service logs over OTLP with trace_id / span_id")
+  Container(grafana, "Grafana 13.4", "Dashboards", "Provisioned datasources and dashboards; trace ↔ log links")
 }
 
 Rel(buyer, web, "Uses", "HTTPS")
@@ -69,4 +78,13 @@ Rel(core, mongo, "users, orders, returns, chat (+ outbox lists), wallets…")
 Rel(products, mongo, "products (+ outbox mark), reviews, categories")
 Rel(inventory, mongo, "inventory_items (+ outbox mark)")
 Rel(media, mongo, "media (+ outbox mark)")
+Rel(core, collector, "Traces, metrics, logs (every service + gateway, only when OTEL_EXPORTER_OTLP_ENDPOINT is set)", "OTLP/HTTP")
+Rel(collector, tempo, "Spans", "OTLP")
+Rel(collector, loki, "Log records", "OTLP")
+Rel(prometheus, collector, "Scrapes metrics", "HTTP :8889")
+Rel(collector, rabbit, "Scrapes queue depth", "HTTP :15692")
+Rel(grafana, prometheus, "PromQL")
+Rel(grafana, tempo, "TraceQL")
+Rel(grafana, loki, "LogQL")
+Rel(dev, grafana, "Uses", "HTTP 127.0.0.1:3000")
 @enduml

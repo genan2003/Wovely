@@ -1,0 +1,47 @@
+@startuml trace-propagation
+!include ../_theme.puml
+title One trace for a checkout: gateway → core → products/inventory → RabbitMQ → notifications (PLAN.md 10.1, ADR 0012)
+
+' Derived from: ObservabilityDefaults, ObservabilityConfig, TraceContext, OutboxEvent, EmbeddedOutboxRelay,
+' InternalHttpClientConfig, OrderService#createOrder, CheckoutMetrics, StockLedger, infra/observability/otel-collector.yaml,
+' and a live trace (POST /api/orders) read back from Tempo
+participant "SPA" as Spa
+participant "Gateway" as Gw
+participant "Core\nOrderService" as Core
+participant "Products" as Prod
+participant "Inventory\nStockLedger" as Inv
+database "MongoDB\norders (+ outbox)" as Orders
+participant "CoreOutboxRelay\n(EmbeddedOutboxRelay)" as Relay
+queue "RabbitMQ" as MQ
+participant "Notifications\nlistener" as Notif
+participant "OTel Collector" as Col
+database "Tempo / Prometheus / Loki" as Backends
+
+Spa -> Gw : POST /api/orders
+note right of Gw : starts trace T (or continues\nan incoming traceparent)
+Gw -> Core : traceparent: 00-T-s1-01
+Core -> Prod : GET /api/products/{id}\ntraceparent: 00-T-s2-01
+Core -> Inv : POST /internal/inventory/stock/{id}/reserve\ntraceparent: 00-T-s3-01
+Inv -> Inv : wovely.stock.reservations{outcome=reserved}
+Core -> Core : OutboxEvent.of(...) stores\ntraceparent 00-T-s4-01 (TraceContext)
+Core -> Orders : save(order + outbox) — one write
+Core -> Core : wovely.checkout{outcome=success}
+Core --> Gw : 201
+Gw --> Spa : 201
+
+... ≤ 500 ms later, on the relay's scheduler (no request context) ...
+Relay -> Orders : find pending outbox events
+Relay -> Relay : TraceContext.parse(stored traceparent).makeCurrent()
+Relay -> MQ : publish OrderStatusChanged\nheader traceparent: 00-T-s5-01
+MQ -> Notif : deliver (listener span is a child of s5)
+
+note over Gw, Notif
+  Every service exports spans, metrics (15 s) and logs over OTLP
+  only when OTEL_EXPORTER_OTLP_ENDPOINT is set; traceparent
+  travels either way (management.tracing.export.enabled stays true).
+end note
+Gw ->> Col : OTLP (async, batched)
+Core ->> Col : OTLP
+Notif ->> Col : OTLP
+Col ->> Backends : traces → Tempo, metrics → Prometheus,\nlogs (with trace_id) → Loki
+@enduml

@@ -6,7 +6,7 @@ NEWMAN     := npx --yes newman@6
 POSTMAN    := postman
 ENV        ?= local
 
-.PHONY: help up down logs infra test test-backend test-it test-frontend test-vision test-e2e test-api seed postman diagrams openapi
+.PHONY: help up up-observability check-observability down logs infra test test-backend test-it test-frontend test-vision test-e2e test-api seed postman diagrams openapi
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -14,8 +14,22 @@ help: ## Show this help
 up: ## Build and start the whole stack (docker compose); open http://localhost:4200 (mail: http://localhost:8025)
 	docker compose up -d --build --wait
 
-down: ## Stop the stack
-	docker compose down
+up-observability: ## Whole stack + OpenTelemetry collector, Tempo, Prometheus, Loki, Grafana (http://localhost:3000)
+	@set -a; [ -f .env ] && . ./.env; set +a; \
+	  if [ -z "$${GRAFANA_ADMIN_PASSWORD:-}" ]; then echo "Set GRAFANA_ADMIN_PASSWORD in .env (see .env.example)" >&2; exit 1; fi
+	OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 OTEL_EXPORT_ENABLED=true \
+	  docker compose --profile observability up -d --build --wait
+
+check-observability: ## Validate collector config, Prometheus config + alert rules (promtool unit tests) and Grafana dashboards
+	docker run --rm -v "$(CURDIR)/infra/observability/otel-collector.yaml:/etc/otelcol.yaml:ro" \
+	  otel/opentelemetry-collector-contrib:0.166.0 validate --config=/etc/otelcol.yaml
+	docker run --rm -v "$(CURDIR)/infra/observability:/obs:ro" --entrypoint /bin/sh prom/prometheus:v3.16.0 -c \
+	  'mkdir -p /tmp/p/rules && cp /obs/rules/* /tmp/p/rules/ && sed "s|/etc/prometheus/rules|/tmp/p/rules|" /obs/prometheus.yml > /tmp/p/prometheus.yml && \
+	   promtool check config /tmp/p/prometheus.yml && promtool test rules /tmp/p/rules/wovely-alerts.test.yaml'
+	scripts/observability/lint_dashboards.sh
+
+down: ## Stop the stack (including the observability profile)
+	docker compose --profile observability down
 
 logs: ## Follow logs of all services
 	docker compose logs -f

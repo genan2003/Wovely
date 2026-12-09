@@ -35,6 +35,7 @@ import com.wovely.wovely.support.TestTokens;
 @WebMvcTest({ ReturnRequestController.class, ReportController.class })
 @org.springframework.context.annotation.Import({ com.wovely.wovely.services.ReturnService.class,
         com.wovely.wovely.services.OrderService.class, com.wovely.wovely.services.AuditService.class,
+        com.wovely.wovely.services.CheckoutMetrics.class, io.micrometer.core.instrument.simple.SimpleMeterRegistry.class,
         com.wovely.wovely.services.ReportService.class, com.wovely.wovely.services.AddressService.class })
 class ReturnAndReportControllerTest extends SecuredWebMvcTest {
 

@@ -150,12 +150,16 @@ wovely:
 
 management:
   # Observability (PLAN.md 10.1, ADR 0012): the gateway is reactive and does not use wovely-common, so its share of
-  # ObservabilityDefaults lives here. Export only when OTEL_EXPORTER_OTLP_ENDPOINT is set.
+  # ObservabilityDefaults lives here. Export only when OTEL_EXPORT_ENABLED=true (compose sets it with the profile).
   tracing:
     sampling:
       probability: ${TRACING_SAMPLING:1.0}
     export:
-      enabled: ${OTEL_EXPORT_ENABLED:false}
+      # Stays on: Boot 4 swaps the W3C propagator for a no-op when tracing export is off as a whole, and the gateway
+      # must always hand traceparent on. Only the OTLP exporter follows OTEL_EXPORT_ENABLED.
+      enabled: true
+      otlp:
+        enabled: ${OTEL_EXPORT_ENABLED:false}
   opentelemetry:
     tracing:
       export:
@@ -167,6 +171,7 @@ management:
         enabled: ${OTEL_EXPORT_ENABLED:false}
         url: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318}/v1/metrics
         step: 15s
+        base-time-unit: seconds
   metrics:
     distribution:
       percentiles-histogram:

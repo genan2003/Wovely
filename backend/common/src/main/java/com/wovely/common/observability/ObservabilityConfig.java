@@ -13,9 +13,32 @@ import io.micrometer.observation.ObservationRegistry;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.instrumentation.logback.appender.v1_0.OpenTelemetryAppender;
 
-/** Instrumentation Spring Boot does not do on its own (PLAN.md 10.1, ADR 0012). */
-@AutoConfiguration
+/**
+ * Instrumentation Spring Boot does not do on its own (PLAN.md 10.1, ADR 0012). Runs after Boot's OpenTelemetry SDK
+ * auto-configuration, so the log appender's {@code @ConditionalOnBean(OpenTelemetry.class)} can see the SDK.
+ */
+@AutoConfiguration(afterName = "org.springframework.boot.opentelemetry.autoconfigure.OpenTelemetrySdkAutoConfiguration")
 public class ObservabilityConfig {
+
+    /**
+     * Keeps idle background work out of the traces: every outbox relay polls MongoDB several times a second, and the
+     * outbox gauges query it at every export, which would otherwise be one trace per poll (~20 per second on an idle
+     * stack) and bury the requests in Tempo. Scheduled executions are not observed, nor is a MongoDB command that runs
+     * outside any request, listener or other observation. An outbox publish still gets its producer span, in the trace
+     * of the change that wrote the event ({@code OutboxEvent.traceparent}).
+     */
+    @Bean
+    io.micrometer.observation.ObservationPredicate wovelyQuietBackgroundWork() {
+        return (name, context) -> {
+            if ("tasks.scheduled.execution".equals(name)) {
+                return false;
+            }
+            // a rejected observation still leaves a no-op one in scope (Micrometer 1.16), which is no real parent
+            io.micrometer.observation.ObservationView parent = context.getParentObservation();
+            boolean inSomething = parent != null && !(parent instanceof io.micrometer.observation.Observation o && o.isNoop());
+            return !"spring.data.mongodb.command".equals(name) || inSomething;
+        };
+    }
 
     /** A span per MongoDB command, child of the current request or listener span. */
     @Configuration(proxyBeanMethods = false)

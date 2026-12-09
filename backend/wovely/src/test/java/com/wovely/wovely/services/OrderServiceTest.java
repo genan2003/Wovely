@@ -53,6 +53,10 @@ class OrderServiceTest {
     @Mock EcoCarrierService ecoCarrierService;
     @Mock AddressService addressService;
     @Mock WalletService walletService;
+    @Mock com.wovely.wovely.repository.UserRepository userRepository;
+    final io.micrometer.core.instrument.simple.SimpleMeterRegistry meters =
+            new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+    @org.mockito.Spy CheckoutMetrics checkoutMetrics = new CheckoutMetrics(meters);
     @InjectMocks OrderService service;
 
     Order order;
@@ -369,5 +373,96 @@ class OrderServiceTest {
             .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
         verify(inventoryClient, never()).reserve(anyString(), anyString(), anyInt());
         verify(addressService, never()).resolveForCheckout(any(), any(), any());
+    }
+
+    // ---------------------------------------------------------------- PLAN.md 10.1 checkout outcomes
+
+    private static com.wovely.wovely.security.services.UserDetailsImpl verifiedBuyer() {
+        com.wovely.wovely.models.User u = new com.wovely.wovely.models.User("buyer", "buyer@wovely.test", "x");
+        u.setId("buyer-1");
+        u.setEmailVerified(true);
+        return com.wovely.wovely.security.services.UserDetailsImpl.build(u);
+    }
+
+    private CreateOrderRequest checkoutOf(String... productIds) {
+        List<CreateOrderRequest.Item> items = new java.util.ArrayList<>();
+        for (String id : productIds) {
+            when(catalogClient.getProduct(id)).thenReturn(
+                    new ProductSnapshot(id, "Scarf " + id, 1000L, "seller-1", null, "APPROVED", 5));
+            CreateOrderRequest.Item line = new CreateOrderRequest.Item();
+            line.setProductId(id);
+            line.setQuantity(1);
+            items.add(line);
+        }
+        when(addressService.resolveForCheckout(any(), any(), any())).thenReturn("Str. Lânii 1, Cluj");
+        CreateOrderRequest request = new CreateOrderRequest();
+        request.setItems(items);
+        request.setDeliveryOption(com.wovely.wovely.models.EDeliveryOption.BICYCLE);
+        return request;
+    }
+
+    private double checkouts(String outcome) {
+        var c = meters.find("wovely.checkout").tag("outcome", outcome).counter();
+        return c == null ? 0 : c.count();
+    }
+
+    private void assertOnlyOutcome(String outcome) {
+        for (String o : List.of("success", "out_of_stock", "insufficient_funds", "rejected", "error")) {
+            assertThat(checkouts(o)).as(o).isEqualTo(o.equals(outcome) ? 1.0 : 0.0);
+        }
+    }
+
+    @Test
+    void successfulCheckoutCountsSuccess() {
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> {
+            Order o = inv.getArgument(0);
+            if (o.getId() == null) {
+                o.setId("o-new");
+            }
+            return o;
+        });
+        service.createOrder(checkoutOf("p-1"), verifiedBuyer());
+        assertOnlyOutcome("success");
+    }
+
+    @Test
+    void stockOutOnSecondLineCountsOnce() {
+        doThrow(ApiException.conflict("Insufficient stock for product p-2")).when(inventoryClient)
+                .reserve("seller-1", "p-2", 1);
+
+        assertThatThrownBy(() -> service.createOrder(checkoutOf("p-1", "p-2"), verifiedBuyer()))
+                .isInstanceOf(ApiException.class).extracting("status").isEqualTo(HttpStatus.CONFLICT);
+        assertOnlyOutcome("out_of_stock");
+        verify(inventoryClient).release("seller-1", "p-1", 1); // compensation still runs
+    }
+
+    @Test
+    void walletDeclineCountsInsufficientFunds() {
+        doThrow(ApiException.conflict("Insufficient wallet balance")).when(walletService).chargeOrder(any(Order.class));
+
+        assertThatThrownBy(() -> service.createOrder(checkoutOf("p-1"), verifiedBuyer()))
+                .isInstanceOf(ApiException.class).extracting("status").isEqualTo(HttpStatus.CONFLICT);
+        assertOnlyOutcome("insufficient_funds");
+    }
+
+    @Test
+    void unverifiedEmailCountsRejected() {
+        com.wovely.wovely.models.User u = new com.wovely.wovely.models.User("newbie", "newbie@wovely.test", "x");
+        u.setId("buyer-9");
+        u.setEmailVerified(false);
+
+        assertThatThrownBy(() -> service.createOrder(new CreateOrderRequest(),
+                com.wovely.wovely.security.services.UserDetailsImpl.build(u))).isInstanceOf(ApiException.class);
+        assertOnlyOutcome("rejected");
+    }
+
+    @Test
+    void inventoryOutageCountsError() {
+        doThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Inventory service unavailable")).when(inventoryClient)
+                .reserve(anyString(), anyString(), anyInt());
+
+        assertThatThrownBy(() -> service.createOrder(checkoutOf("p-1"), verifiedBuyer()))
+                .isInstanceOf(ApiException.class);
+        assertOnlyOutcome("error");
     }
 }

@@ -40,7 +40,8 @@ import com.wovely.wovely.support.TestTokens;
 
 /** PLAN.md 1.4 (ownership) and 1.5 (server-side pricing) for buyer order endpoints. */
 @WebMvcTest({ BuyerOrderController.class, DeliveryOptionController.class })
-@Import({ OrderService.class, AuditService.class, com.wovely.wovely.services.AddressService.class })
+@Import({ OrderService.class, AuditService.class, com.wovely.wovely.services.AddressService.class,
+        com.wovely.wovely.services.CheckoutMetrics.class, io.micrometer.core.instrument.simple.SimpleMeterRegistry.class })
 class BuyerOrderControllerTest extends SecuredWebMvcTest {
 
     @MockitoBean OrderRepository orderRepository;

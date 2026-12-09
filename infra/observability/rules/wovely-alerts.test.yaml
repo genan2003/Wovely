@@ -1,0 +1,53 @@
+# promtool unit tests for wovely-alerts.yml (PLAN.md 10.1). Run: make check-observability. The .yaml extension keeps
+# Prometheus (rule_files: rules/*.yml) from loading it as a rule file.
+rule_files:
+  - wovely-alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  # Outbox lag: an event older than 30 s for 2 minutes fires; 29 s never does.
+  - interval: 15s
+    input_series:
+      - series: 'wovely_outbox_oldest_age_seconds{service_name="wovely", outbox="core.orders"}'
+        values: '31x20'
+      - series: 'wovely_outbox_oldest_age_seconds{service_name="products", outbox="products.listings"}'
+        values: '29x20'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: OutboxLagHigh
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: OutboxLagHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              outbox: core.orders
+            exp_annotations:
+              summary: "Outbox core.orders has an event waiting for more than 30 s"
+              description: "The oldest unpublished event in outbox core.orders is 31 s old. Is RabbitMQ reachable from the relay?"
+
+  # 5xx share: 2 % of wovely's requests failing for 5+ minutes fires; 0.5 % on products does not.
+  - interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{service_name="wovely", status="200"}'
+        values: '0+98x15'
+      - series: 'http_server_requests_seconds_count{service_name="wovely", status="503"}'
+        values: '0+2x15'
+      - series: 'http_server_requests_seconds_count{service_name="products", status="200"}'
+        values: '0+199x15'
+      - series: 'http_server_requests_seconds_count{service_name="products", status="500"}'
+        values: '0+1x15'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: High5xxRate
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: High5xxRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service_name: wovely
+            exp_annotations:
+              summary: "wovely answers more than 1 % of requests with 5xx"
+              description: "2% of wovely's requests failed with a server error over the last 5 minutes."

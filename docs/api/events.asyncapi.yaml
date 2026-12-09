@@ -8,7 +8,8 @@ info:
     change, and a relay publishes with publisher confirms. Delivery is at least once, so consumers must be
     idempotent (by `version` or by message id). Core and products also write notification events into an
     `outbox` list inside the changed document itself (PLAN.md 8.3, ADR 0009: atomic on a standalone MongoDB);
-    `EmbeddedOutboxRelay` publishes them and removes each one after the confirm. Message id = `eventId`. Payload records live in `backend/common`
+    `EmbeddedOutboxRelay` publishes them and removes each one after the confirm. Message id = `eventId`. Every message
+    carries the W3C `traceparent` header (PLAN.md 10.1). Payload records live in `backend/common`
     (`com.wovely.common.events`).
 defaultContentType: application/json
 
@@ -182,57 +183,74 @@ components:
       name: StockChanged
       contentType: application/json
       correlationId: { location: $message.header#/message_id }
+      headers: { $ref: '#/components/schemas/TraceHeaders' }
       description: "Message id `<productId>:<version>`. State transfer (full level, not a delta)."
       payload: { $ref: '#/components/schemas/StockChanged' }
     MediaReady:
       name: MediaReady
       contentType: application/json
       correlationId: { location: $message.header#/message_id }
+      headers: { $ref: '#/components/schemas/TraceHeaders' }
       description: "Message id `<mediaId>:ready`. Immutable, so a duplicate is harmless."
       payload: { $ref: '#/components/schemas/MediaReady' }
     MediaAnalyzed:
       name: MediaAnalyzed
       contentType: application/json
       correlationId: { location: $message.header#/message_id }
+      headers: { $ref: '#/components/schemas/TraceHeaders' }
       description: "Message id `<mediaId>:analyzed:<hasEmbedding>`. Features never change once computed; duplicates are harmless."
       payload: { $ref: '#/components/schemas/MediaAnalyzed' }
     ProductChanged:
       name: ProductChanged
       contentType: application/json
       correlationId: { location: $message.header#/message_id }
+      headers: { $ref: '#/components/schemas/TraceHeaders' }
       description: "Message id `<productId>:<version>`. State transfer: the whole listing, never a delta, no stock."
       payload: { $ref: '#/components/schemas/ProductChanged' }
     OrderStatusChanged:
       name: OrderStatusChanged
       contentType: application/json
       correlationId: { location: $message.header#/message_id }
+      headers: { $ref: '#/components/schemas/TraceHeaders' }
       description: "Message id `<eventId>`. An order changed status. Ids only, no personal data."
       payload: { $ref: '#/components/schemas/OrderStatusChanged' }
     ReturnStatusChanged:
       name: ReturnStatusChanged
       contentType: application/json
       correlationId: { location: $message.header#/message_id }
+      headers: { $ref: '#/components/schemas/TraceHeaders' }
       description: "Message id `<eventId>`. A return was opened or changed status. Ids only, no personal data."
       payload: { $ref: '#/components/schemas/ReturnStatusChanged' }
     PenaltyApplied:
       name: PenaltyApplied
       contentType: application/json
       correlationId: { location: $message.header#/message_id }
+      headers: { $ref: '#/components/schemas/TraceHeaders' }
       description: "Message id `<eventId>`. A strike or an account status change. Ids only, no personal data."
       payload: { $ref: '#/components/schemas/PenaltyApplied' }
     MessageSent:
       name: MessageSent
       contentType: application/json
       correlationId: { location: $message.header#/message_id }
+      headers: { $ref: '#/components/schemas/TraceHeaders' }
       description: "Message id `<eventId>`. A chat message, for the inbox and the email digest. Ids only, no personal data."
       payload: { $ref: '#/components/schemas/MessageSent' }
     ListingModerated:
       name: ListingModerated
       contentType: application/json
       correlationId: { location: $message.header#/message_id }
+      headers: { $ref: '#/components/schemas/TraceHeaders' }
       description: "Message id `<eventId>`. An admin's decision on a listing. Ids only, no personal data."
       payload: { $ref: '#/components/schemas/ListingModerated' }
   schemas:
+    TraceHeaders:
+      type: object
+      description: |
+        W3C trace context (PLAN.md 10.1, ADR 0012), added by the publisher's RabbitTemplate observation. Events from an
+        embedded outbox carry the trace of the request that made the change (`OutboxEvent.traceparent`); events from a
+        flag outbox (stock, listing, media) start a new trace when they are published.
+      properties:
+        traceparent: { type: string, pattern: '^00-[0-9a-f]{32}-[0-9a-f]{16}-0[0-9a-f]$' }
     StockChanged:
       type: object
       required: [productId, sellerId, stockQuantity, lowStockThreshold, active, version, occurredAt]

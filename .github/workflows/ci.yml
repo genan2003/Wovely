@@ -47,6 +47,15 @@ jobs:
       - name: pytest
         run: docker build --target test -t wovely-vision:test services/vision
 
+  observability:
+    name: Observability config (collector, Prometheus rules, Grafana dashboards)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # otelcol validate, promtool check config + rule unit tests, dashboard lint (jq is on the runner)
+      - name: make check-observability
+        run: make check-observability
+
   frontend:
     name: Frontend
     runs-on: ubuntu-latest

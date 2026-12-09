@@ -1,0 +1,25 @@
+# Grafana Tempo, single binary (PLAN.md 10.1, ADR 0012): traces arrive over OTLP from the collector.
+stream_over_http_enabled: true
+server:
+  http_listen_port: 3200
+  log_level: warn
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        http:
+          endpoint: 0.0.0.0:4318
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /var/tempo/wal
+    local:
+      path: /var/tempo/blocks
+
+# Tempo 3 compacts and applies retention in the backend worker (the 2.x "compactor" block is gone)
+backend_worker:
+  compaction:
+    block_retention: 48h

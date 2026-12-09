@@ -32,7 +32,8 @@ import com.wovely.wovely.support.TestTokens;
 
 /** PLAN.md 1.4 — sellers may only manage their own orders. */
 @WebMvcTest(SellerOrderController.class)
-@Import({ OrderService.class, AuditService.class, com.wovely.wovely.services.AddressService.class })
+@Import({ OrderService.class, AuditService.class, com.wovely.wovely.services.AddressService.class,
+        com.wovely.wovely.services.CheckoutMetrics.class, io.micrometer.core.instrument.simple.SimpleMeterRegistry.class })
 class SellerOrderControllerTest extends SecuredWebMvcTest {
 
     @MockitoBean OrderRepository orderRepository;

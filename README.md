@@ -117,6 +117,15 @@ With `SPRING_PROFILES_ACTIVE=dev` these accounts are created for you:
 
 `make logs` follows the logs and `make down` stops the stack. To also delete all data, run `docker compose down -v`.
 
+### Traces, metrics and logs (optional)
+
+`make up-observability` starts the same stack plus an OpenTelemetry collector, Tempo, Prometheus, Loki and Grafana
+(ADR 0012). Set `GRAFANA_ADMIN_PASSWORD` in `.env` first (for example `openssl rand -base64 24`), then open
+<http://localhost:3000>. The *Wovely* folder has two dashboards: requests per service and endpoint (rate, 5xx share,
+latency percentiles), and checkout success, stock-outs, outbox lag and dead-letter queues. In *Explore*, a trace opens
+its log lines and a log line opens its trace. Prometheus alerts when an outbox event waits longer than 30 s or a
+service answers more than 1 % of requests with 5xx. Without the profile the services export nothing.
+
 If you open the site on any address other than `http://localhost:4200`, add that origin to
 `CORS_ALLOWED_ORIGINS`, or the gateway answers every `POST` with 403.
 
