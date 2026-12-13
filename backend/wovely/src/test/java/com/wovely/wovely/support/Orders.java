@@ -22,6 +22,7 @@ public final class Orders {
         o.setSellerName("seller");
         o.setItems(new OrderItem[] { new OrderItem("p-1", "Basket", 2, 1000L, "img") });
         o.setTotalCents(2000L);
+        o.setPaidCents(2000L); // through the wallet, as every checkout
         o.setStatus(status);
         o.setCreatedAt(new Date());
         o.setUpdatedAt(new Date());

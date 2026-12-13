@@ -66,16 +66,19 @@ The browser only talks to nginx, which serves the Angular app and forwards `/api
 | Part | Tech | Port | Responsibility |
 |---|---|---|---|
 | Web app | Angular 21 on nginx | 4200 | The user interface |
-| Gateway | Spring Cloud Gateway, Redis | 8090 | Routing, JWT pre-check, rate limits, blocks `/internal/**` |
-| Core service | Spring Boot 4 | 8081 | Accounts, orders, wallet, chat, returns, reports, audit |
+| Gateway | Spring Cloud Gateway | 8090 | Routing, JWT pre-check, rate limits, blocks `/internal/**` |
+| Core service | Spring Boot 4 | 8081 | Accounts, orders, checkout, chat, returns, reports, audit |
 | Products service | Spring Boot 4 | 8082 | Catalog, categories, reviews, moderation |
 | Inventory service | Spring Boot 4 | 8083 | The single owner of stock |
 | Media service | Spring Boot 4 | 8084 | Photo uploads: pre-signed, validated, location data removed ([ADR 0006](docs/adr/0006-media-storage-garage-imgproxy.md)) |
 | Notification service | Spring Boot 4 | 8086 | Inbox with a live bell (SSE), emails in Romanian or English, per-user settings ([ADR 0009](docs/adr/0009-notifications-sse-smtp.md)) |
+| Payments service | Spring Boot 4 | 8087 | Wallet money: a double-entry ledger with escrow per order ([ADR 0010](docs/adr/0010-payments-ledger-postgres.md)) |
+| PostgreSQL | PostgreSQL 18 | — | The payments ledger |
 | Mailpit | Mailpit 1.34 | 8025 (UI) | Catches every email in development, so nothing reaches a real inbox |
 | Garage | Garage 2.5 (S3) | — | Private object store for photos |
 | imgproxy | imgproxy 4 | — | Resized photos as AVIF/WebP under `/img/` |
 | RabbitMQ | RabbitMQ 4 | 15672 (UI) | Stock, listing, media, order, return, account and chat events ([AsyncAPI](docs/api/events.asyncapi.yaml)) |
+| Redis | Redis 7 | — | Rate limits; idempotency keys, so a retried checkout places one order ([ADR 0017](docs/adr/0017-idempotency-keys-redis.md)) |
 | MongoDB | MongoDB 9 | 27017 | One shared database, `wp2-project` |
 
 Start with the [container diagram](docs/diagrams/c4/02-containers.puml), then see
@@ -94,7 +97,10 @@ You need Docker with Compose, and GNU Make.
    JWT_SECRET=$(openssl rand -base64 64 | tr -d '\n')
    INTERNAL_API_KEY=$(openssl rand -hex 32)
    RABBITMQ_PASSWORD=$(openssl rand -hex 16)
+   PAYMENTS_DB_PASSWORD=$(openssl rand -hex 24)
    ```
+   Upgrading a database from before the payments service? Its wallets are moved to PostgreSQL at the first start. Back up
+   first: going back to the old version afterwards loses newer wallet movements.
 2. Build and start everything. This waits until every service is healthy.
    ```bash
    make up
@@ -123,8 +129,9 @@ With `SPRING_PROFILES_ACTIVE=dev` these accounts are created for you:
 (ADR 0012). Set `GRAFANA_ADMIN_PASSWORD` in `.env` first (for example `openssl rand -base64 24`), then open
 <http://localhost:3000>. The *Wovely* folder has two dashboards: requests per service and endpoint (rate, 5xx share,
 latency percentiles), and checkout success, stock-outs, outbox lag and dead-letter queues. In *Explore*, a trace opens
-its log lines and a log line opens its trace. Prometheus alerts when an outbox event waits longer than 30 s or a
-service answers more than 1 % of requests with 5xx. Without the profile the services export nothing.
+its log lines and a log line opens its trace. Prometheus alerts when an outbox event waits longer than 30 s, a
+service answers more than 1 % of requests with 5xx, a checkout stays unfinished for 10 minutes, the payments ledger
+doesn't add up, or a refund, payout or restock could not be applied. Without the profile the services export nothing.
 
 If you open the site on any address other than `http://localhost:4200`, add that origin to
 `CORS_ALLOWED_ORIGINS`, or the gateway answers every `POST` with 403.
@@ -142,12 +149,12 @@ npm start          # http://localhost:4200, so stop the Docker frontend first
 
 **Backend services.** Start the infrastructure, install the shared module once, then run each service you need.
 ```bash
-make infra                                                  # MongoDB, Redis, RabbitMQ
+make infra                                                  # MongoDB, PostgreSQL, Redis, RabbitMQ
 mvn -f backend/pom.xml -pl common -am install -DskipTests   # again after changing backend/common
 set -a; source .env; set +a                                 # in bash; provides the secrets
 cd backend/wovely && mvn spring-boot:run                    # or products, inventory, gateway
 ```
-To run without Docker at all, install MongoDB, Redis and RabbitMQ yourself on their default ports and skip `make infra`.
+To run without Docker at all, install MongoDB, PostgreSQL, Redis and RabbitMQ yourself on their default ports and skip `make infra`.
 
 ## Testing
 
@@ -173,7 +180,7 @@ Import `postman/Wovely.postman_collection.json` with `postman/local.postman_envi
 
 Each running service serves Swagger UI: [core](http://localhost:8081/swagger-ui.html),
 [products](http://localhost:8082/swagger-ui.html), [inventory](http://localhost:8083/swagger-ui.html),
-[media](http://localhost:8084/swagger-ui.html), [notifications](http://localhost:8086/swagger-ui.html).
+[media](http://localhost:8084/swagger-ui.html), [notifications](http://localhost:8086/swagger-ui.html), [payments](http://localhost:8087/swagger-ui.html).
 `make openapi` exports the specs to [`docs/api/`](docs/api/).
 
 ## Diagrams
@@ -186,9 +193,9 @@ The PlantUML sources are in [`docs/diagrams/`](docs/diagrams/). `make diagrams` 
 | What is the system made of? | [Context](docs/diagrams/c4/01-context.puml), [containers](docs/diagrams/c4/02-containers.puml), components: [core](docs/diagrams/c4/03-components-core.puml), [products](docs/diagrams/c4/04-components-products.puml), [inventory](docs/diagrams/c4/05-components-inventory.puml), [notifications](docs/diagrams/c4/08-components-notifications.puml) |
 | How is it deployed and organised? | [Docker Compose](docs/diagrams/deployment/docker-compose.puml), [backend packages](docs/diagrams/package/backend-packages.puml), [frontend structure](docs/diagrams/package/frontend-structure.puml) |
 | Who can do what? | [Buyer](docs/diagrams/usecase/buyer.puml), [seller](docs/diagrams/usecase/seller.puml), [admin](docs/diagrams/usecase/admin.puml) |
-| What data is there? | Classes: [core](docs/diagrams/class/domain-core.puml), [products](docs/diagrams/class/domain-products.puml), [inventory](docs/diagrams/class/domain-inventory.puml); [MongoDB collections](docs/diagrams/er/mongo-collections.puml) |
+| What data is there? | Classes: [core](docs/diagrams/class/domain-core.puml), [products](docs/diagrams/class/domain-products.puml), [inventory](docs/diagrams/class/domain-inventory.puml); [MongoDB collections](docs/diagrams/er/mongo-collections.puml), [payments ledger](docs/diagrams/er/payments-ledger.puml) |
 | What states can things be in? | [Order](docs/diagrams/state/order-status.puml), [account](docs/diagrams/state/account-status.puml), [listing](docs/diagrams/state/product-status.puml), [return](docs/diagrams/state/return-status.puml) |
-| How do the main flows work? | [Log in](docs/diagrams/sequence/login-jwt.puml), [register](docs/diagrams/sequence/register.puml), [checkout](docs/diagrams/sequence/checkout-stock-deduction.puml), [cancel and restock](docs/diagrams/sequence/cancel-auto-restock.puml), [admin intervention](docs/diagrams/sequence/admin-order-intervention-audit.puml), [return](docs/diagrams/sequence/return-request.puml), [chat](docs/diagrams/sequence/chat-messaging.puml), [report and moderate](docs/diagrams/sequence/report-and-moderation.puml), [product approval](docs/diagrams/sequence/product-approval.puml), [manual sale](docs/diagrams/sequence/seller-manual-order.puml), [verified review](docs/diagrams/sequence/verified-review.puml), [notifications](docs/diagrams/sequence/notification-fanout.puml), [password reset](docs/diagrams/sequence/password-reset.puml) |
+| How do the main flows work? | [Log in](docs/diagrams/sequence/login-jwt.puml), [register](docs/diagrams/sequence/register.puml), [checkout](docs/diagrams/sequence/checkout-saga.puml), [cancel and restock](docs/diagrams/sequence/cancel-auto-restock.puml), [retried requests](docs/diagrams/sequence/idempotent-request.puml), [order timers](docs/diagrams/sequence/order-timers.puml), [admin intervention](docs/diagrams/sequence/admin-order-intervention-audit.puml), [return](docs/diagrams/sequence/return-request.puml), [chat](docs/diagrams/sequence/chat-messaging.puml), [report and moderate](docs/diagrams/sequence/report-and-moderation.puml), [product approval](docs/diagrams/sequence/product-approval.puml), [manual sale](docs/diagrams/sequence/seller-manual-order.puml), [verified review](docs/diagrams/sequence/verified-review.puml), [notifications](docs/diagrams/sequence/notification-fanout.puml), [password reset](docs/diagrams/sequence/password-reset.puml) |
 | What are the step-by-step processes? | [Checkout](docs/diagrams/activity/checkout.puml), [returns](docs/diagrams/activity/return-flow.puml), [seller onboarding](docs/diagrams/activity/seller-onboarding.puml) |
 
 ## Project documents

@@ -6,6 +6,7 @@ import { timeAgo } from './notification-time';
 const KIND: Record<NotificationType, string> = {
   ORDER_UPDATE: 'Order',
   RETURN_UPDATE: 'Return',
+  DISPUTE_UPDATE: 'Dispute',
   LISTING_MODERATION: 'Listing',
   ACCOUNT: 'Account',
   CHAT: 'Message',

@@ -4,6 +4,7 @@ import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
 
+import com.wovely.common.events.DisputeChanged;
 import com.wovely.common.events.ListingModerated;
 import com.wovely.common.events.MessageSent;
 import com.wovely.common.events.OrderStatusChanged;
@@ -36,6 +37,12 @@ public class NotificationEventsListener {
     @RabbitListener(queues = NotificationEventsConfig.RETURN_QUEUE)
     public void on(ReturnStatusChanged e) {
         require(e == null ? null : e.eventId(), e != null && e.to() != null, e);
+        notifications.deliver(e.eventId(), router.route(e));
+    }
+
+    @RabbitListener(queues = NotificationEventsConfig.DISPUTE_QUEUE)
+    public void on(DisputeChanged e) {
+        require(e == null ? null : e.eventId(), e != null && e.kind() != null && e.orderId() != null, e);
         notifications.deliver(e.eventId(), router.route(e));
     }
 

@@ -1,4 +1,6 @@
 import { DeliveryOptionId } from './delivery-option';
+import { DisputeSummary } from './dispute.model';
+
 export interface OrderItem {
   productId: string;
   productName: string;
@@ -44,6 +46,8 @@ export interface Order {
   adminNotes?: string;
   isDisputed?: boolean;
   disputeReason?: string;
+  /** Absent when there is none and the viewer isn't the buyer (PLAN.md 9.2). */
+  dispute?: DisputeSummary | null;
   estimatedDeliveryDays?: number;
   isReviewed?: boolean;
   // "Ship with Platform" label (PLAN.md 3.6)

@@ -14,6 +14,7 @@ import org.testcontainers.mongodb.MongoDBContainer;
  * tests must therefore create their own data and not rely on a clean database.
  */
 @SpringBootTest
+@org.springframework.context.annotation.Import(FakePayments.class)
 @AutoConfigureMockMvc
 @ActiveProfiles({ "test", "dev" })
 public abstract class AbstractMongoIT {

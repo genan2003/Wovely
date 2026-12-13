@@ -1,0 +1,48 @@
+@startuml idempotent-request
+!include ../_theme.puml
+title Idempotency-Key: a retried checkout, top-up or return takes effect once (PLAN.md 10.4, ADR 0017)
+
+' Derived from: wovely idempotency/IdempotencyFilter, idempotency/IdempotencyStore, idempotency/IdempotencyConfig;
+' frontend services/idempotent-http.ts
+autonumber
+participant "Angular SPA\nIdempotentHttp" as Web
+box "core service :8081" #FAF6EF
+  participant "Spring Security" as Sec
+  participant "IdempotencyFilter" as Filter
+  participant "IdempotencyStore" as Store
+  participant "Controller\n(orders, top-up, returns)" as Ctl
+end box
+database "Redis\n24 h TTL" as Redis
+
+Web -> Sec ++ : POST + Idempotency-Key\n(same key if the last attempt got no answer)
+note right of Sec : no valid JWT → 401, key not looked at;\nno key → straight to the controller
+Sec -> Filter --++ : signed-in user
+Filter -> Filter : key format (else 400);\nfingerprint = SHA-256(path, body)
+Filter -> Store ++ : claim(userId, key, fingerprint)
+Store -> Redis : SET idempotency:{userId}:{key} NX EX 24 h
+Store --> Filter -- : empty (claimed) or the earlier entry
+
+alt Redis unavailable
+  Filter --> Web : 503 + Retry-After — nothing ran
+else key claimed: first request
+  Filter -> Ctl ++ : request
+  Ctl --> Filter -- : response
+  alt success, or unexpected 500 (money may have moved)
+    Filter -> Store : complete(status, body)
+    Store -> Redis : SET … EX 24 h
+  else refused: 4xx, 502, 503 (nothing changed)
+    Filter -> Store : release()
+    Store -> Redis : DEL
+  end
+  Filter --> Web : response
+else other fingerprint
+  Filter --> Web : 422 key used for a different request
+else first request still running (or its instance died)
+  Filter --> Web : 409 + Retry-After
+else first request finished
+  Filter --> Web : stored response + Idempotency-Replayed: true
+end
+deactivate Filter
+
+note over Web : answer lost, 502–504 or 409 + Retry-After: keep the key for the retry\nany other answer: the next attempt gets a new key
+@enduml

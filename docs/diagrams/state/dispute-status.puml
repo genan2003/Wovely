@@ -1,0 +1,33 @@
+@startuml dispute-status
+!include ../_theme.puml
+title Dispute lifecycle (EDisputeState, PLAN.md 9.2)
+
+' Derived from: wovely models/EDisputeState, services/{DisputeService,DisputeRules,DisputeDeadlineJob}
+hide empty description
+
+[*] --> OPEN : buyer reports a problem\n(DisputeRules)
+[*] --> UNDER_REVIEW : admin puts the order on hold
+OPEN --> UNDER_REVIEW : seller contests,\nor 72 h without an answer
+OPEN --> REFUNDED : seller refunds
+UNDER_REVIEW --> REFUNDED : seller refunds, or admin
+UNDER_REVIEW --> SELLER_PAID : admin
+UNDER_REVIEW --> SPLIT : admin
+OPEN --> WITHDRAWN : whoever opened it
+UNDER_REVIEW --> WITHDRAWN : whoever opened it
+WITHDRAWN --> OPEN : buyer opens it again
+REFUNDED --> [*]
+SELLER_PAID --> [*]
+SPLIT --> [*]
+
+note right of REFUNDED
+  REFUNDED: order REFUNDED, buyer gets the rest
+  SELLER_PAID: order COMPLETED, seller gets the rest
+  SPLIT: order COMPLETED, both get a share
+  All three are final.
+end note
+note left of OPEN
+  While OPEN or UNDER_REVIEW the order is DISPUTED
+  and nothing else can happen to it.
+  WITHDRAWN gives it back its earlier status.
+end note
+@enduml

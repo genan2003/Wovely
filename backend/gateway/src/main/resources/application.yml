@@ -8,6 +8,9 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+      # Rate limiting fails open without Redis; Lettuce's default would hold every request for 60 s first
+      connect-timeout: 1s
+      timeout: 500ms
   cloud:
     gateway:
       server:
@@ -17,8 +20,8 @@ spring:
               '[/**]':
                 allowed-origins: "${CORS_ALLOWED_ORIGINS:http://localhost:4200}"
                 allowed-methods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
-                allowed-headers: [Authorization, Content-Type, X-XSRF-TOKEN, X-Correlation-Id]
-                exposed-headers: [X-Total-Count, X-Correlation-Id, X-RateLimit-Remaining, X-Search-Fallback]
+                allowed-headers: [Authorization, Content-Type, X-XSRF-TOKEN, X-Correlation-Id, Idempotency-Key]
+                exposed-headers: [X-Total-Count, X-Correlation-Id, X-RateLimit-Remaining, X-Search-Fallback, Retry-After, Idempotency-Replayed]
                 allow-credentials: true
                 max-age: 3600
           default-filters:
@@ -116,6 +119,13 @@ spring:
               order: 10
               predicates:
                 - Path=/api/notifications,/api/notifications/**
+              filters: *default-limit
+            # Wallet money and its ledger (PLAN.md 8.4, ADR 0010)
+            - id: payments
+              uri: ${PAYMENTS_URL:http://localhost:8087}
+              order: 10
+              predicates:
+                - Path=/api/wallet,/api/wallet/**,/api/admin/payments/**
               filters: *default-limit
             - id: realtime
               uri: ${CORE_WS_URL:ws://localhost:8081}

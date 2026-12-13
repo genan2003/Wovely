@@ -24,6 +24,8 @@ public class ReturnRequest {
     /** Item prices being returned, in RON cents (PLAN.md 7.5). */
     private Long totalCents;
     private LocalDateTime createdAt;
+    /** When it was refunded or denied; a denial can be disputed for a while (PLAN.md 9.2). */
+    private java.util.Date decidedAt;
 
     public ReturnRequest() {
         this.createdAt = LocalDateTime.now();
@@ -54,6 +56,8 @@ public class ReturnRequest {
     public java.math.BigDecimal getTotalAmount() { return com.wovely.common.money.Money.toDecimal(totalCents); }
     public Long getTotalCents() { return totalCents; }
     public void setTotalCents(Long totalCents) { this.totalCents = totalCents; }
+    public java.util.Date getDecidedAt() { return decidedAt; }
+    public void setDecidedAt(java.util.Date decidedAt) { this.decidedAt = decidedAt; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 

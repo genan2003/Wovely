@@ -3,6 +3,8 @@ import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { WalletService } from '../../../services/wallet.service';
+import { isUnanswered } from '../../../services/idempotent-http';
+import { apiErrorMessage } from '../../../services/toast.service';
 import { TRANSACTION_LABELS, WalletTransaction } from '../../../models/wallet.model';
 
 /** Balance, demo top-up and recent wallet activity (PLAN.md 3.7). */
@@ -49,7 +51,9 @@ export class WalletPanelComponent implements OnInit {
       },
       error: (err: HttpErrorResponse) => {
         this.toppingUp.set(false);
-        this.error.set(err.error?.message || 'The top-up did not go through.');
+        this.error.set(apiErrorMessage(err, isUnanswered(err)
+          ? 'We lost the connection, so the top-up may have gone through. Try again: you won’t be credited twice.'
+          : 'The top-up did not go through.'));
       },
     });
   }

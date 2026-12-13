@@ -1,3 +1,4 @@
+import { Dispute, DisputeSummary } from '../app/models/dispute.model';
 import { SellerReview } from '../app/models/seller-review.model';
 import { UserCrm } from '../app/models/user-crm.model';
 import { Order, OrderStatus } from '../app/models/order.model';
@@ -87,4 +88,21 @@ export function aStoredImage(overrides: Partial<import('../app/models/media.mode
     urls: { thumb: `/img/t/${id}`, card: `/img/c/${id}`, full: `/img/f/${id}` },
     ...overrides,
   };
+}
+
+/** A dispute the seller can still answer, as its buyer sees it (PLAN.md 9.2). */
+export function aDispute(overrides: Partial<Dispute> = {}): Dispute {
+  return {
+    viewer: 'BUYER', orderId: 'o-1', orderNumber: 'ORD-1', buyerName: 'Mara', sellerName: 'Ana',
+    state: 'OPEN', reason: 'NOT_AS_DESCRIBED', openedBy: 'BUYER', openedAt: '2026-12-14T12:20:00Z', respondBy: '2026-12-17T12:20:00Z',
+    sellerSilent: false,
+    messages: [{ author: 'BUYER', authorName: 'Mara', at: '2026-12-14T12:20:00Z', text: 'A different green', photos: [aStoredImage()] }],
+    decidedAt: null, refundAmount: null, refundCents: null, explanation: null, refundableAmount: 45, refundableCents: 4500,
+    actions: ['MESSAGE', 'WITHDRAW'],
+    ...overrides,
+  };
+}
+
+export function aDisputeSummary(overrides: Partial<DisputeSummary> = {}): DisputeSummary {
+  return { state: null, reason: null, respondBy: null, refundAmount: null, canOpen: false, openableFrom: null, reasons: [], ...overrides };
 }

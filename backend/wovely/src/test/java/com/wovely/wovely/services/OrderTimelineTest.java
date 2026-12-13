@@ -48,7 +48,8 @@ class OrderTimelineTest {
     @Mock AuditService auditService;
     @Mock EcoCarrierService ecoCarrierService;
     @Mock AddressService addressService;
-    @Mock WalletService walletService;
+    @Mock com.wovely.wovely.checkout.CheckoutSaga checkoutSaga;
+    @Mock OrderHoldService orderHolds;
     @InjectMocks OrderService service;
 
     @BeforeEach
@@ -129,7 +130,8 @@ class OrderTimelineTest {
         when(orderRepository.findById("o-1")).thenReturn(Optional.of(o));
         signIn("admin-1", "ROLE_ADMIN");
         OrderInterventionRequest r = new OrderInterventionRequest();
-        r.setAction("MARK_DISPUTED");
+        r.setAction("UPDATE_STATUS");
+        r.setNewStatus(EOrderStatus.CANCELLED);
         r.setReason("Parcel lost");
 
         OrderDTO dto = service.applyIntervention("o-1", r);
@@ -137,7 +139,7 @@ class OrderTimelineTest {
         assertThat(recorded(o)).singleElement()
                 .extracting(OrderStatusChange::actorId).isEqualTo("admin-1"); // stored for the audit view
         assertThat(dto.getTimeline()).last().satisfies(e -> {
-            assertThat(e.status()).isEqualTo(EOrderStatus.DISPUTED);
+            assertThat(e.status()).isEqualTo(EOrderStatus.CANCELLED);
             assertThat(e.actor()).isEqualTo("ADMIN");
             assertThat(e.reason()).isEqualTo("Parcel lost");
             assertThat(e.inferred()).isFalse();

@@ -161,12 +161,12 @@ class InventorySecurityTest extends SecuredWebMvcTest {
         mvc.perform(post(STOCK + "/reserve").header(AUTH, bearer(TestTokens.admin()))
                 .contentType(MediaType.APPLICATION_JSON).content(body))
             .andExpect(status().isForbidden());
-        verify(ledger, never()).reserve(anyString(), anyString(), anyInt());
+        verify(ledger, never()).reserve(anyString(), anyString(), anyInt(), any());
     }
 
     @Test
     void reserveReturnsTheNewLevelAndVersion() throws Exception {
-        when(ledger.reserve("p-1", TestTokens.SELLER_ID, 2)).thenReturn(item);
+        when(ledger.reserve("p-1", TestTokens.SELLER_ID, 2, null)).thenReturn(item); // no id: as before 8.4
         mvc.perform(post(STOCK + "/reserve").header("X-Internal-Api-Key", INTERNAL_KEY)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"sellerId\":\"" + TestTokens.SELLER_ID + "\",\"quantity\":2}"))
             .andExpect(status().isOk())
@@ -176,7 +176,7 @@ class InventorySecurityTest extends SecuredWebMvcTest {
 
     @Test
     void insufficientStockIs409() throws Exception {
-        when(ledger.reserve("p-1", TestTokens.SELLER_ID, 5)).thenThrow(ApiException.conflict("Insufficient stock for product p-1"));
+        when(ledger.reserve("p-1", TestTokens.SELLER_ID, 5, null)).thenThrow(ApiException.conflict("Insufficient stock for product p-1"));
         mvc.perform(post(STOCK + "/reserve").header("X-Internal-Api-Key", INTERNAL_KEY)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"sellerId\":\"" + TestTokens.SELLER_ID + "\",\"quantity\":5}"))
             .andExpect(status().isConflict());
@@ -210,7 +210,7 @@ class InventorySecurityTest extends SecuredWebMvcTest {
     @Test
     void internalWritesGoToTheLedger() throws Exception {
         String body = "{\"sellerId\":\"" + TestTokens.SELLER_ID + "\",\"quantity\":2}";
-        when(ledger.release("p-1", TestTokens.SELLER_ID, 2)).thenReturn(item);
+        when(ledger.release("p-1", TestTokens.SELLER_ID, 2, null)).thenReturn(item);
         when(ledger.restock("p-1", TestTokens.SELLER_ID, 2)).thenReturn(item);
         when(ledger.setLevel("p-1", TestTokens.SELLER_ID, 2)).thenReturn(item);
         when(ledger.deactivate("p-1", TestTokens.SELLER_ID)).thenReturn(item);
@@ -225,7 +225,7 @@ class InventorySecurityTest extends SecuredWebMvcTest {
             .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(true));
         mvc.perform(delete(STOCK).param("sellerId", TestTokens.SELLER_ID).header(INTERNAL_HEADER, INTERNAL_KEY))
             .andExpect(status().isOk());
-        verify(ledger).release("p-1", TestTokens.SELLER_ID, 2);
+        verify(ledger).release("p-1", TestTokens.SELLER_ID, 2, null);
         verify(ledger).deactivate("p-1", TestTokens.SELLER_ID);
     }
 
@@ -235,5 +235,40 @@ class InventorySecurityTest extends SecuredWebMvcTest {
         mvc.perform(get(STOCK).param("sellerId", "nobody").header(INTERNAL_HEADER, INTERNAL_KEY))
             .andExpect(status().isNotFound());
         mvc.perform(get(STOCK).header(INTERNAL_HEADER, INTERNAL_KEY)).andExpect(status().isBadRequest());
+    }
+
+    /** PLAN.md 8.4: requests that may be repeated carry an operation id. */
+    @Test
+    void operationIdsReachTheLedger() throws Exception {
+        String body = "{\"sellerId\":\"" + TestTokens.SELLER_ID + "\",\"quantity\":2,\"operationId\":\"checkout:o-1:0\"}";
+        when(ledger.reserve("p-1", TestTokens.SELLER_ID, 2, "checkout:o-1:0")).thenReturn(item);
+        when(ledger.release("p-1", TestTokens.SELLER_ID, 2, "checkout:o-1:0")).thenReturn(item);
+        when(ledger.undo("p-1", TestTokens.SELLER_ID, "checkout:o-1:0")).thenReturn(item);
+        for (String action : List.of("/reserve", "/release")) {
+            mvc.perform(post(STOCK + action).header(INTERNAL_HEADER, INTERNAL_KEY)
+                    .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(7));
+        }
+        mvc.perform(post(STOCK + "/undo").header(INTERNAL_HEADER, INTERNAL_KEY).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"sellerId\":\"" + TestTokens.SELLER_ID + "\",\"operationId\":\"checkout:o-1:0\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.stockQuantity").value(3));
+    }
+
+    @Test
+    void undoNeedsTheServiceKeyAndAnOperationId() throws Exception {
+        String body = "{\"sellerId\":\"" + TestTokens.SELLER_ID + "\",\"operationId\":\"op\"}";
+        mvc.perform(post(STOCK + "/undo").contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isUnauthorized());
+        mvc.perform(post(STOCK + "/undo").header(AUTH, bearer(TestTokens.seller()))
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        for (String bad : List.of("{\"sellerId\":\"s\"}", "{\"sellerId\":\"s\",\"operationId\":\" \"}",
+                "{\"sellerId\":\"s\",\"operationId\":\"" + "x".repeat(201) + "\"}")) {
+            mvc.perform(post(STOCK + "/undo").header(INTERNAL_HEADER, INTERNAL_KEY)
+                    .contentType(MediaType.APPLICATION_JSON).content(bad)).andExpect(status().isBadRequest());
+        }
+        // an empty id would silently switch the protection off
+        mvc.perform(post(STOCK + "/reserve").header(INTERNAL_HEADER, INTERNAL_KEY).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"sellerId\":\"s\",\"quantity\":1,\"operationId\":\"\"}")).andExpect(status().isBadRequest());
+        verify(ledger, never()).undo(any(), any(), any());
     }
 }

@@ -2,6 +2,10 @@ import { NgOptimizedImage } from '@angular/common';
 import { ChangeDetectionStrategy, Component, ElementRef, computed, input, signal, viewChild } from '@angular/core';
 import { StoredImage } from '../../../models/media.model';
 
+const samePhotos = (a: StoredImage[], b: StoredImage[]): boolean =>
+  a.length === b.length && a.every((p, i) => p.mediaId === b[i].mediaId && p.alt === b[i].alt && p.urls.thumb === b[i].urls.thumb
+    && p.urls.card === b[i].urls.card && p.urls.full === b[i].urls.full);
+
 /**
  * Product photos (PLAN.md 7.2): the selected photo large, the others as thumbnails, and a zoom view in a native
  * modal dialog (focus is trapped, Esc closes, arrow keys step through). The large photo comes from a srcset of the
@@ -14,9 +18,10 @@ import { StoredImage } from '../../../models/media.model';
   template: `
     @if (current(); as photo) {
       <figure class="gallery">
+        @if (!strip()) {
         <button type="button" class="gallery__main" (click)="open()" [attr.aria-label]="'Enlarge photo: ' + photo.alt">
           <!-- one <img> per photo: NgOptimizedImage can't switch sources on an existing element -->
-          @for (shown of [photo]; track shown.mediaId) {
+          @for (shown of [photo]; track shown) {
             <img
               [ngSrc]="shown.urls.card"
               [loaderParams]="{ urls: shown.urls }"
@@ -30,12 +35,13 @@ import { StoredImage } from '../../../models/media.model';
           }
           <span class="gallery__zoom" aria-hidden="true"><i class="bi bi-arrows-angle-expand"></i></span>
         </button>
-        @if (photos().length > 1) {
-          <ul class="gallery__thumbs" aria-label="Choose a photo">
-            @for (p of photos(); track p.mediaId; let i = $index) {
+        }
+        @if (photos().length > 1 || strip()) {
+          <ul class="gallery__thumbs" [attr.aria-label]="strip() ? 'Photos' : 'Choose a photo'">
+            @for (p of shown(); track p; let i = $index) {
               <li>
-                <button type="button" class="gallery__thumb" [attr.aria-current]="i === index() ? 'true' : null"
-                  (click)="index.set(i)" [attr.aria-label]="'Photo ' + (i + 1) + ' of ' + photos().length + ': ' + p.alt">
+                <button type="button" class="gallery__thumb" [attr.aria-current]="!strip() && i === index() ? 'true' : null"
+                  (click)="pick(i)" [attr.aria-label]="(strip() ? 'Enlarge photo ' : 'Photo ') + (i + 1) + ' of ' + photos().length + ': ' + p.alt">
                   <img [ngSrc]="p.urls.thumb" [loaderParams]="{ urls: p.urls, variant: 'thumb' }" width="320" height="320" alt="" />
                 </button>
               </li>
@@ -115,10 +121,19 @@ export class PhotoGalleryComponent {
   readonly name = input('this item');
   /** The gallery is the main image of the page: load it first. */
   readonly priority = input(false);
+  /** Only thumbnails, each opening the zoom view: photos inside a conversation (PLAN.md 9.2). */
+  readonly strip = input(false);
 
   readonly index = signal(0);
-  readonly current = computed(() => this.photos()[Math.min(this.index(), this.photos().length - 1)] ?? null);
+  /** Equal photos in new objects are no change: an existing <img> with NgOptimizedImage can't take a new object. */
+  protected readonly shown = computed(() => this.photos(), { equal: samePhotos });
+  readonly current = computed(() => this.shown()[Math.min(this.index(), this.shown().length - 1)] ?? null);
   private readonly zoom = viewChild<ElementRef<HTMLDialogElement>>('zoom');
+
+  pick(i: number): void {
+    this.index.set(i);
+    if (this.strip()) this.open();
+  }
 
   open(): void {
     this.zoom()?.nativeElement.showModal();

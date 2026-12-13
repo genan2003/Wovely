@@ -362,6 +362,12 @@
                         "format": "date-time",
                         "type": "string"
                     },
+                    "photoIds": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
                     "priceCents": {
                         "format": "int64",
                         "type": "integer"

@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable, tap } from 'rxjs';
 import { WalletBalance, WalletTransaction } from '../models/wallet.model';
 import { environment } from '../../environments/environment';
+import { IdempotentHttp } from './idempotent-http';
 
 const API_URL = environment.apiUrl + '/wallet';
 
@@ -10,6 +11,7 @@ const API_URL = environment.apiUrl + '/wallet';
 @Injectable({ providedIn: 'root' })
 export class WalletService {
   private http = inject(HttpClient);
+  private idempotent = inject(IdempotentHttp);
 
   /** Last known balance in cents, shared by Settings and the cart. */
   readonly balanceCents = signal<number | null>(null);
@@ -19,7 +21,7 @@ export class WalletService {
   }
 
   topUp(amount: number): Observable<WalletBalance> {
-    return this.http.post<WalletBalance>(`${API_URL}/top-up`, { amount })
+    return this.idempotent.post<WalletBalance>(`${API_URL}/top-up`, { amount })
       .pipe(tap((b) => this.balanceCents.set(b.balanceCents)));
   }
 

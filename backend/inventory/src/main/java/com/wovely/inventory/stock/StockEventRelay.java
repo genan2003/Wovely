@@ -40,8 +40,9 @@ public class StockEventRelay {
 
     @Scheduled(fixedDelayString = "${inventory.outbox.poll-ms:250}")
     public void publishPending() {
-        List<InventoryItem> pending = mongo.find(new Query(where("outboxPending").is(true))
-                .with(Sort.by("updatedAt")).limit(BATCH), InventoryItem.class);
+        Query query = new Query(where("outboxPending").is(true)).with(Sort.by("updatedAt")).limit(BATCH);
+        query.fields().exclude(StockLedger.OPS);
+        List<InventoryItem> pending = mongo.find(query, InventoryItem.class);
         for (InventoryItem item : pending) {
             try {
                 publish(item);

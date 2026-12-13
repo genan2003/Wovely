@@ -141,6 +141,23 @@
                 },
                 "type": "object"
             },
+            "Contact": {
+                "properties": {
+                    "email": {
+                        "type": "string"
+                    },
+                    "fullName": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "username": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "CreateOrderRequest": {
                 "properties": {
                     "addressId": {
@@ -229,6 +246,34 @@
                 ],
                 "type": "object"
             },
+            "DecisionRequest": {
+                "properties": {
+                    "explanation": {
+                        "maxLength": 2000,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "outcome": {
+                        "enum": [
+                            "OPEN",
+                            "UNDER_REVIEW",
+                            "REFUNDED",
+                            "SELLER_PAID",
+                            "SPLIT",
+                            "WITHDRAWN"
+                        ],
+                        "type": "string"
+                    },
+                    "refundAmount": {
+                        "type": "number"
+                    }
+                },
+                "required": [
+                    "explanation",
+                    "outcome"
+                ],
+                "type": "object"
+            },
             "DeliveryOptionView": {
                 "properties": {
                     "co2Kg": {
@@ -253,6 +298,227 @@
                         "type": "string"
                     }
                 },
+                "type": "object"
+            },
+            "DisputePage": {
+                "properties": {
+                    "disputes": {
+                        "items": {
+                            "$ref": "#/components/schemas/DisputeView"
+                        },
+                        "type": "array"
+                    },
+                    "total": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "waiting": {
+                        "format": "int64",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "DisputePhoto": {
+                "properties": {
+                    "alt": {
+                        "type": "string"
+                    },
+                    "height": {
+                        "format": "int32",
+                        "type": "integer"
+                    },
+                    "mediaId": {
+                        "type": "string"
+                    },
+                    "urls": {
+                        "additionalProperties": {
+                            "type": "string"
+                        },
+                        "type": "object"
+                    },
+                    "width": {
+                        "format": "int32",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "DisputeSummary": {
+                "properties": {
+                    "canOpen": {
+                        "type": "boolean"
+                    },
+                    "openableFrom": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "reason": {
+                        "enum": [
+                            "NOT_RECEIVED",
+                            "NOT_AS_DESCRIBED",
+                            "RETURN_DENIED",
+                            "OTHER"
+                        ],
+                        "type": "string"
+                    },
+                    "reasons": {
+                        "items": {
+                            "enum": [
+                                "NOT_RECEIVED",
+                                "NOT_AS_DESCRIBED",
+                                "RETURN_DENIED",
+                                "OTHER"
+                            ],
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "refundAmount": {
+                        "type": "number"
+                    },
+                    "respondBy": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "state": {
+                        "enum": [
+                            "OPEN",
+                            "UNDER_REVIEW",
+                            "REFUNDED",
+                            "SELLER_PAID",
+                            "SPLIT",
+                            "WITHDRAWN"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "DisputeView": {
+                "properties": {
+                    "actions": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "buyerName": {
+                        "type": "string"
+                    },
+                    "decidedAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "explanation": {
+                        "type": "string"
+                    },
+                    "messages": {
+                        "items": {
+                            "$ref": "#/components/schemas/Message"
+                        },
+                        "type": "array"
+                    },
+                    "openedAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "openedBy": {
+                        "type": "string"
+                    },
+                    "orderId": {
+                        "type": "string"
+                    },
+                    "orderNumber": {
+                        "type": "string"
+                    },
+                    "reason": {
+                        "enum": [
+                            "NOT_RECEIVED",
+                            "NOT_AS_DESCRIBED",
+                            "RETURN_DENIED",
+                            "OTHER"
+                        ],
+                        "type": "string"
+                    },
+                    "refundAmount": {
+                        "type": "number"
+                    },
+                    "refundCents": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "refundableAmount": {
+                        "type": "number"
+                    },
+                    "refundableCents": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "respondBy": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "sellerName": {
+                        "type": "string"
+                    },
+                    "sellerSilent": {
+                        "type": "boolean"
+                    },
+                    "state": {
+                        "enum": [
+                            "OPEN",
+                            "UNDER_REVIEW",
+                            "REFUNDED",
+                            "SELLER_PAID",
+                            "SPLIT",
+                            "WITHDRAWN"
+                        ],
+                        "type": "string"
+                    },
+                    "viewer": {
+                        "enum": [
+                            "BUYER",
+                            "SELLER",
+                            "ADMIN",
+                            "SYSTEM"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "EmailChangeRequest": {
+                "properties": {
+                    "currentPassword": {
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "newEmail": {
+                        "format": "email",
+                        "maxLength": 50,
+                        "minLength": 0,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "currentPassword",
+                    "newEmail"
+                ],
+                "type": "object"
+            },
+            "ForgotPasswordRequest": {
+                "properties": {
+                    "email": {
+                        "format": "email",
+                        "maxLength": 50,
+                        "minLength": 0,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "email"
+                ],
                 "type": "object"
             },
             "Item": {
@@ -285,6 +551,9 @@
                     },
                     "email": {
                         "type": "string"
+                    },
+                    "emailVerified": {
+                        "type": "boolean"
                     },
                     "expiresInMs": {
                         "format": "int64",
@@ -404,12 +673,88 @@
                 ],
                 "type": "object"
             },
+            "Message": {
+                "properties": {
+                    "at": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "author": {
+                        "type": "string"
+                    },
+                    "authorName": {
+                        "type": "string"
+                    },
+                    "photos": {
+                        "items": {
+                            "$ref": "#/components/schemas/DisputePhoto"
+                        },
+                        "type": "array"
+                    },
+                    "text": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "MessageRequest": {
+                "properties": {
+                    "photos": {
+                        "items": {
+                            "$ref": "#/components/schemas/PhotoRequest"
+                        },
+                        "maxItems": 5,
+                        "minItems": 0,
+                        "type": "array"
+                    },
+                    "text": {
+                        "maxLength": 2000,
+                        "minLength": 0,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "text"
+                ],
+                "type": "object"
+            },
             "MessageResponse": {
                 "properties": {
                     "message": {
                         "type": "string"
                     }
                 },
+                "type": "object"
+            },
+            "OpenRequest": {
+                "properties": {
+                    "photos": {
+                        "items": {
+                            "$ref": "#/components/schemas/PhotoRequest"
+                        },
+                        "maxItems": 5,
+                        "minItems": 0,
+                        "type": "array"
+                    },
+                    "reason": {
+                        "enum": [
+                            "NOT_RECEIVED",
+                            "NOT_AS_DESCRIBED",
+                            "RETURN_DENIED",
+                            "OTHER"
+                        ],
+                        "type": "string"
+                    },
+                    "text": {
+                        "maxLength": 2000,
+                        "minLength": 0,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "reason",
+                    "text"
+                ],
                 "type": "object"
             },
             "OrderDTO": {
@@ -454,6 +799,9 @@
                             "CARBON_NEUTRAL_COURIER"
                         ],
                         "type": "string"
+                    },
+                    "dispute": {
+                        "$ref": "#/components/schemas/DisputeSummary"
                     },
                     "disputeReason": {
                         "type": "string"
@@ -724,6 +1072,25 @@
                 },
                 "type": "object"
             },
+            "PhotoRequest": {
+                "properties": {
+                    "alt": {
+                        "maxLength": 200,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "mediaId": {
+                        "maxLength": 64,
+                        "minLength": 0,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "alt",
+                    "mediaId"
+                ],
+                "type": "object"
+            },
             "Report": {
                 "properties": {
                     "createdAt": {
@@ -763,12 +1130,62 @@
                 },
                 "type": "object"
             },
+            "ResetPasswordRequest": {
+                "properties": {
+                    "password": {
+                        "maxLength": 40,
+                        "minLength": 6,
+                        "type": "string"
+                    },
+                    "token": {
+                        "minLength": 1,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "password",
+                    "token"
+                ],
+                "type": "object"
+            },
+            "ResponseRequest": {
+                "properties": {
+                    "action": {
+                        "enum": [
+                            "REFUND",
+                            "CONTEST"
+                        ],
+                        "type": "string"
+                    },
+                    "photos": {
+                        "items": {
+                            "$ref": "#/components/schemas/PhotoRequest"
+                        },
+                        "maxItems": 5,
+                        "minItems": 0,
+                        "type": "array"
+                    },
+                    "text": {
+                        "maxLength": 2000,
+                        "minLength": 0,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "action"
+                ],
+                "type": "object"
+            },
             "ReturnRequest": {
                 "properties": {
                     "buyerId": {
                         "type": "string"
                     },
                     "createdAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "decidedAt": {
                         "format": "date-time",
                         "type": "string"
                     },
@@ -944,14 +1361,15 @@
                 ],
                 "type": "object"
             },
-            "TopUpRequest": {
+            "TokenRequest": {
                 "properties": {
-                    "amount": {
-                        "type": "number"
+                    "token": {
+                        "minLength": 1,
+                        "type": "string"
                     }
                 },
                 "required": [
-                    "amount"
+                    "token"
                 ],
                 "type": "object"
             },
@@ -1009,45 +1427,6 @@
                     }
                 },
                 "type": "object"
-            },
-            "WalletTransaction": {
-                "properties": {
-                    "amountCents": {
-                        "format": "int64",
-                        "type": "integer"
-                    },
-                    "balanceAfterCents": {
-                        "format": "int64",
-                        "type": "integer"
-                    },
-                    "createdAt": {
-                        "format": "date-time",
-                        "type": "string"
-                    },
-                    "description": {
-                        "type": "string"
-                    },
-                    "id": {
-                        "type": "string"
-                    },
-                    "orderId": {
-                        "type": "string"
-                    },
-                    "type": {
-                        "enum": [
-                            "TOP_UP",
-                            "PAYMENT",
-                            "PAYOUT",
-                            "REFUND",
-                            "PAYOUT_REVERSAL"
-                        ],
-                        "type": "string"
-                    },
-                    "userId": {
-                        "type": "string"
-                    }
-                },
-                "type": "object"
             }
         },
         "securitySchemes": {
@@ -1072,6 +1451,104 @@
     },
     "openapi": "3.1.0",
     "paths": {
+        "/api/admin/disputes": {
+            "get": {
+                "operationId": "list_2",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "state",
+                        "required": false,
+                        "schema": {
+                            "enum": [
+                                "OPEN",
+                                "UNDER_REVIEW",
+                                "REFUNDED",
+                                "SELLER_PAID",
+                                "SPLIT",
+                                "WITHDRAWN"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "page",
+                        "required": false,
+                        "schema": {
+                            "default": 0,
+                            "format": "int32",
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "size",
+                        "required": false,
+                        "schema": {
+                            "default": 20,
+                            "format": "int32",
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DisputePage"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "dispute-admin-controller"
+                ]
+            }
+        },
+        "/api/admin/disputes/{orderId}/decision": {
+            "post": {
+                "operationId": "decide",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "orderId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DecisionRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DisputeView"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "dispute-admin-controller"
+                ]
+            }
+        },
         "/api/admin/orders": {
             "get": {
                 "operationId": "getAllOrders",
@@ -1529,6 +2006,36 @@
                 ]
             }
         },
+        "/api/auth/forgot-password": {
+            "post": {
+                "operationId": "forgotPassword",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ForgotPasswordRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MessageResponse"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "auth-controller"
+                ]
+            }
+        },
         "/api/auth/refresh": {
             "post": {
                 "operationId": "refresh",
@@ -1556,6 +2063,36 @@
                             "*/*": {
                                 "schema": {
                                     "$ref": "#/components/schemas/JwtResponse"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "auth-controller"
+                ]
+            }
+        },
+        "/api/auth/reset-password": {
+            "post": {
+                "operationId": "resetPassword",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ResetPasswordRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MessageResponse"
                                 }
                             }
                         },
@@ -1653,6 +2190,37 @@
                         "content": {
                             "*/*": {
                                 "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "auth-controller"
+                ]
+            }
+        },
+        "/api/auth/verify-email": {
+            "post": {
+                "operationId": "verifyEmail",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TokenRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "additionalProperties": {},
                                     "type": "object"
                                 }
                             }
@@ -1805,6 +2373,20 @@
         "/api/orders": {
             "post": {
                 "operationId": "createOrder",
+                "parameters": [
+                    {
+                        "description": "Makes the request safe to repeat for 24 h: a repeat with the same key and body gets the first response, with Idempotency-Replayed: true",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "required": false,
+                        "schema": {
+                            "maxLength": 128,
+                            "minLength": 16,
+                            "pattern": "[A-Za-z0-9_-]+",
+                            "type": "string"
+                        }
+                    }
+                ],
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -1825,6 +2407,12 @@
                             }
                         },
                         "description": "OK"
+                    },
+                    "409": {
+                        "description": "Conflict with the current state; with Retry-After, the first request with this key is still running"
+                    },
+                    "422": {
+                        "description": "The Idempotency-Key was already used for a different request"
                     }
                 },
                 "tags": [
@@ -2040,6 +2628,184 @@
                 },
                 "tags": [
                     "buyer-order-controller"
+                ]
+            }
+        },
+        "/api/orders/{orderId}/dispute": {
+            "get": {
+                "operationId": "get",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "orderId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DisputeView"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "dispute-controller"
+                ]
+            },
+            "post": {
+                "operationId": "open",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "orderId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/OpenRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DisputeView"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    }
+                },
+                "tags": [
+                    "dispute-controller"
+                ]
+            }
+        },
+        "/api/orders/{orderId}/dispute/messages": {
+            "post": {
+                "operationId": "message",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "orderId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/MessageRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DisputeView"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "dispute-controller"
+                ]
+            }
+        },
+        "/api/orders/{orderId}/dispute/response": {
+            "post": {
+                "operationId": "respond",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "orderId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ResponseRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DisputeView"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "dispute-controller"
+                ]
+            }
+        },
+        "/api/orders/{orderId}/dispute/withdraw": {
+            "post": {
+                "operationId": "withdraw",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "orderId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DisputeView"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "dispute-controller"
                 ]
             }
         },
@@ -2299,6 +3065,20 @@
         "/api/returns": {
             "post": {
                 "operationId": "createReturnRequest",
+                "parameters": [
+                    {
+                        "description": "Makes the request safe to repeat for 24 h: a repeat with the same key and body gets the first response, with Idempotency-Replayed: true",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "required": false,
+                        "schema": {
+                            "maxLength": 128,
+                            "minLength": 16,
+                            "pattern": "[A-Za-z0-9_-]+",
+                            "type": "string"
+                        }
+                    }
+                ],
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -2319,6 +3099,12 @@
                             }
                         },
                         "description": "OK"
+                    },
+                    "409": {
+                        "description": "Conflict with the current state; with Retry-After, the first request with this key is still running"
+                    },
+                    "422": {
+                        "description": "The Idempotency-Key was already used for a different request"
                     }
                 },
                 "tags": [
@@ -2777,6 +3563,62 @@
                 ]
             }
         },
+        "/api/user/me/email": {
+            "post": {
+                "operationId": "changeEmail",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/EmailChangeRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "additionalProperties": {
+                                        "type": "string"
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "account-controller"
+                ]
+            }
+        },
+        "/api/user/me/verification-email": {
+            "post": {
+                "operationId": "resendVerification",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "additionalProperties": {
+                                        "type": "string"
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "account-controller"
+                ]
+            }
+        },
         "/api/user/profile/{id}": {
             "get": {
                 "operationId": "getUserProfile",
@@ -2846,93 +3688,6 @@
                 ]
             }
         },
-        "/api/wallet": {
-            "get": {
-                "operationId": "balance",
-                "responses": {
-                    "200": {
-                        "content": {
-                            "*/*": {
-                                "schema": {
-                                    "additionalProperties": {},
-                                    "type": "object"
-                                }
-                            }
-                        },
-                        "description": "OK"
-                    }
-                },
-                "tags": [
-                    "wallet-controller"
-                ]
-            }
-        },
-        "/api/wallet/top-up": {
-            "post": {
-                "operationId": "topUp",
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/TopUpRequest"
-                            }
-                        }
-                    },
-                    "required": true
-                },
-                "responses": {
-                    "200": {
-                        "content": {
-                            "*/*": {
-                                "schema": {
-                                    "additionalProperties": {},
-                                    "type": "object"
-                                }
-                            }
-                        },
-                        "description": "OK"
-                    }
-                },
-                "tags": [
-                    "wallet-controller"
-                ]
-            }
-        },
-        "/api/wallet/transactions": {
-            "get": {
-                "operationId": "transactions",
-                "parameters": [
-                    {
-                        "in": "query",
-                        "name": "limit",
-                        "required": false,
-                        "schema": {
-                            "default": 20,
-                            "format": "int32",
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "content": {
-                            "*/*": {
-                                "schema": {
-                                    "items": {
-                                        "$ref": "#/components/schemas/WalletTransaction"
-                                    },
-                                    "type": "array"
-                                }
-                            }
-                        },
-                        "description": "OK"
-                    }
-                },
-                "tags": [
-                    "wallet-controller"
-                ]
-            }
-        },
         "/internal/audit": {
             "post": {
                 "operationId": "record",
@@ -2997,6 +3752,36 @@
                 },
                 "tags": [
                     "internal-order-controller"
+                ]
+            }
+        },
+        "/internal/users/{id}/contact": {
+            "get": {
+                "operationId": "contact",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Contact"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "internal-user-controller"
                 ]
             }
         }

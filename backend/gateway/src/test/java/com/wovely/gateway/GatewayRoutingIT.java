@@ -38,6 +38,7 @@ class GatewayRoutingIT {
     static final MockWebServer INVENTORY = start();
     static final MockWebServer SEARCH = start();
     static final MockWebServer NOTIFICATIONS = start();
+    static final MockWebServer PAYMENTS = start();
     @SuppressWarnings("resource")
     static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7.4.1-alpine").withExposedPorts(6379);
 
@@ -62,6 +63,7 @@ class GatewayRoutingIT {
         r.add("INVENTORY_URL", () -> INVENTORY.url("/").toString());
         r.add("SEARCH_URL", () -> SEARCH.url("/").toString());
         r.add("NOTIFICATIONS_URL", () -> NOTIFICATIONS.url("/").toString());
+        r.add("PAYMENTS_URL", () -> PAYMENTS.url("/").toString());
         r.add("SEARCH_TIMEOUT", () -> "1s");
         r.add("JWT_SECRET", () -> SECRET);
         r.add("REDIS_HOST", REDIS::getHost);
@@ -77,6 +79,7 @@ class GatewayRoutingIT {
         INVENTORY.shutdown();
         SEARCH.shutdown();
         NOTIFICATIONS.shutdown();
+        PAYMENTS.shutdown();
         REDIS.stop();
     }
 
@@ -84,7 +87,7 @@ class GatewayRoutingIT {
 
     @BeforeEach
     void drain() throws Exception {
-        for (MockWebServer s : List.of(CORE, PRODUCTS, INVENTORY, SEARCH, NOTIFICATIONS)) {
+        for (MockWebServer s : List.of(CORE, PRODUCTS, INVENTORY, SEARCH, NOTIFICATIONS, PAYMENTS)) {
             while (s.takeRequest(10, TimeUnit.MILLISECONDS) != null) {
                 // discard requests left over from earlier tests
             }
@@ -115,6 +118,12 @@ class GatewayRoutingIT {
         client.get().uri("/api/inventory/seller/s-1").exchange().expectStatus().isOk();
         assertThat(next(INVENTORY).getPath()).isEqualTo("/api/inventory/seller/s-1");
 
+        for (String path : List.of("/api/wallet", "/api/wallet/transactions?limit=5", "/api/admin/payments/trial-balance")) {
+            PAYMENTS.enqueue(new MockResponse().setBody("{}"));
+            client.get().uri(path).exchange().expectStatus().isOk();
+            assertThat(next(PAYMENTS).getPath()).isEqualTo(path);
+        }
+
         CORE.enqueue(new MockResponse().setBody("[]"));
         client.get().uri("/api/orders/buyer/b-1").exchange().expectStatus().isOk();
         assertThat(next(CORE).getPath()).isEqualTo("/api/orders/buyer/b-1");
@@ -133,14 +142,35 @@ class GatewayRoutingIT {
     @Test
     void clientSentInternalKeyIsStripped() throws Exception {
         CORE.enqueue(new MockResponse().setBody("{}"));
-        client.get().uri("/api/wallet").header(EdgeFilter.INTERNAL_KEY_HEADER, "stolen").exchange().expectStatus().isOk();
+        client.get().uri("/api/user/me").header(EdgeFilter.INTERNAL_KEY_HEADER, "stolen").exchange().expectStatus().isOk();
         assertThat(next(CORE).getHeader(EdgeFilter.INTERNAL_KEY_HEADER)).isNull();
+    }
+
+    /** PLAN.md 10.4: the key reaches core, and the SPA can read whether an answer is a replay or worth retrying. */
+    @Test
+    void idempotencyHeadersPassBothWays() throws Exception {
+        CORE.enqueue(new MockResponse().setResponseCode(409).setBody("{}")
+                .addHeader("Retry-After", "2").addHeader("Idempotency-Replayed", "true"));
+        client.post().uri("/api/orders").header("Origin", "http://localhost:4200")
+            .header("Idempotency-Key", "key-0123456789abcdef").exchange()
+            .expectStatus().isEqualTo(409)
+            .expectHeader().valueEquals("Retry-After", "2")
+            .expectHeader().valueEquals("Idempotency-Replayed", "true")
+            .expectHeader().value("Access-Control-Expose-Headers", exposed -> assertThat(exposed)
+                    .contains("Retry-After", "Idempotency-Replayed"));
+        assertThat(next(CORE).getHeader("Idempotency-Key")).isEqualTo("key-0123456789abcdef");
+
+        client.options().uri("/api/orders").header("Origin", "http://localhost:4200")
+            .header("Access-Control-Request-Method", "POST")
+            .header("Access-Control-Request-Headers", "Idempotency-Key").exchange()
+            .expectStatus().isOk()
+            .expectHeader().valueEquals("Access-Control-Allow-Headers", "Idempotency-Key");
     }
 
     @Test
     void invalidOrExpiredTokensStopAtTheEdge() throws Exception {
         for (String bad : new String[] { "garbage", token("u-1", -1000) }) {
-            client.get().uri("/api/wallet").header("Authorization", "Bearer " + bad).exchange()
+            client.get().uri("/api/user/me").header("Authorization", "Bearer " + bad).exchange()
                 .expectStatus().isUnauthorized()
                 .expectBody().jsonPath("$.message").isEqualTo("Invalid or expired token");
         }
@@ -148,25 +178,25 @@ class GatewayRoutingIT {
 
         CORE.enqueue(new MockResponse().setBody("{}"));
         String good = token("u-1", 60_000);
-        client.get().uri("/api/wallet").header("Authorization", "Bearer " + good).exchange().expectStatus().isOk();
+        client.get().uri("/api/user/me").header("Authorization", "Bearer " + good).exchange().expectStatus().isOk();
         assertThat(next(CORE).getHeader("Authorization")).isEqualTo("Bearer " + good);
     }
 
     @Test
     void correlationIdIsCreatedOrReusedAndForwarded() throws Exception {
         CORE.enqueue(new MockResponse().setBody("{}"));
-        String created = client.get().uri("/api/wallet").exchange().expectStatus().isOk()
+        String created = client.get().uri("/api/user/me").exchange().expectStatus().isOk()
             .returnResult(String.class).getResponseHeaders().getFirst(EdgeFilter.CORRELATION_HEADER);
         assertThat(created).matches("[0-9a-f-]{36}");
         assertThat(next(CORE).getHeader(EdgeFilter.CORRELATION_HEADER)).isEqualTo(created);
 
         CORE.enqueue(new MockResponse().setBody("{}"));
-        client.get().uri("/api/wallet").header(EdgeFilter.CORRELATION_HEADER, "client-abc-123").exchange()
+        client.get().uri("/api/user/me").header(EdgeFilter.CORRELATION_HEADER, "client-abc-123").exchange()
             .expectHeader().valueEquals(EdgeFilter.CORRELATION_HEADER, "client-abc-123");
         assertThat(next(CORE).getHeader(EdgeFilter.CORRELATION_HEADER)).isEqualTo("client-abc-123");
 
         CORE.enqueue(new MockResponse().setBody("{}"));
-        String replaced = client.get().uri("/api/wallet").header(EdgeFilter.CORRELATION_HEADER, "bad id; drop <script>").exchange()
+        String replaced = client.get().uri("/api/user/me").header(EdgeFilter.CORRELATION_HEADER, "bad id; drop <script>").exchange()
             .returnResult(String.class).getResponseHeaders().getFirst(EdgeFilter.CORRELATION_HEADER);
         assertThat(replaced).matches("[0-9a-f-]{36}");
         next(CORE);

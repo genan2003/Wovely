@@ -13,7 +13,7 @@ const prefs = (): NotificationPreferences => ({
   chatDigest: true,
   lockedEmail: ['ACCOUNT'],
   channels: {
-    ORDER_UPDATE: ['EMAIL', 'IN_APP'], RETURN_UPDATE: ['EMAIL', 'IN_APP'], LISTING_MODERATION: ['EMAIL', 'IN_APP'],
+    ORDER_UPDATE: ['EMAIL', 'IN_APP'], RETURN_UPDATE: ['EMAIL', 'IN_APP'], DISPUTE_UPDATE: ['EMAIL', 'IN_APP'], LISTING_MODERATION: ['EMAIL', 'IN_APP'],
     ACCOUNT: ['EMAIL', 'IN_APP'], CHAT: ['IN_APP'],
   },
 });

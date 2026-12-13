@@ -1,0 +1,394 @@
+{
+    "components": {
+        "schemas": {
+            "AccountEmailRequest": {
+                "properties": {
+                    "kind": {
+                        "enum": [
+                            "VERIFY_EMAIL",
+                            "CHANGE_EMAIL",
+                            "RESET_PASSWORD"
+                        ],
+                        "type": "string"
+                    },
+                    "to": {
+                        "format": "email",
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "token": {
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "userId": {
+                        "minLength": 1,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "kind",
+                    "to",
+                    "token",
+                    "userId"
+                ],
+                "type": "object"
+            },
+            "NotificationDto": {
+                "properties": {
+                    "body": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "link": {
+                        "type": "string"
+                    },
+                    "read": {
+                        "type": "boolean"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "NotificationPage": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/NotificationDto"
+                        },
+                        "type": "array"
+                    },
+                    "page": {
+                        "format": "int32",
+                        "type": "integer"
+                    },
+                    "size": {
+                        "format": "int32",
+                        "type": "integer"
+                    },
+                    "total": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "unread": {
+                        "format": "int64",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "PreferencesDto": {
+                "properties": {
+                    "channels": {
+                        "additionalProperties": {
+                            "items": {
+                                "enum": [
+                                    "IN_APP",
+                                    "EMAIL"
+                                ],
+                                "type": "string"
+                            },
+                            "type": "array",
+                            "uniqueItems": true
+                        },
+                        "type": "object"
+                    },
+                    "chatDigest": {
+                        "type": "boolean"
+                    },
+                    "language": {
+                        "type": "string"
+                    },
+                    "lockedEmail": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    }
+                },
+                "type": "object"
+            },
+            "PreferencesRequest": {
+                "properties": {
+                    "channels": {
+                        "additionalProperties": {
+                            "items": {
+                                "enum": [
+                                    "IN_APP",
+                                    "EMAIL"
+                                ],
+                                "type": "string"
+                            },
+                            "type": "array",
+                            "uniqueItems": true
+                        },
+                        "type": "object"
+                    },
+                    "chatDigest": {
+                        "type": "boolean"
+                    },
+                    "language": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "SseEmitter": {
+                "properties": {
+                    "timeout": {
+                        "format": "int64",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            }
+        },
+        "securitySchemes": {
+            "bearerJwt": {
+                "bearerFormat": "JWT",
+                "description": "Access token from POST /api/auth/signin (15 min)",
+                "scheme": "bearer",
+                "type": "http"
+            },
+            "internalApiKey": {
+                "description": "Service-to-service calls on /internal/** only",
+                "in": "header",
+                "name": "X-Internal-Api-Key",
+                "type": "apiKey"
+            }
+        }
+    },
+    "info": {
+        "description": "Handmade-goods marketplace. Errors use {status, error, message, path, timestamp}; /internal/** endpoints are service-to-service only and are not reachable through the gateway.",
+        "title": "Wovely \u2013 notifications API",
+        "version": "v1"
+    },
+    "openapi": "3.1.0",
+    "paths": {
+        "/api/notifications": {
+            "get": {
+                "operationId": "list",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "page",
+                        "required": false,
+                        "schema": {
+                            "default": 0,
+                            "format": "int32",
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "size",
+                        "required": false,
+                        "schema": {
+                            "default": 20,
+                            "format": "int32",
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/NotificationPage"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "notification-controller"
+                ]
+            }
+        },
+        "/api/notifications/preferences": {
+            "get": {
+                "operationId": "getPreferences",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PreferencesDto"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "notification-controller"
+                ]
+            },
+            "put": {
+                "operationId": "updatePreferences",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PreferencesRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PreferencesDto"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "notification-controller"
+                ]
+            }
+        },
+        "/api/notifications/read-all": {
+            "post": {
+                "operationId": "markAllRead",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "additionalProperties": {
+                                        "format": "int64",
+                                        "type": "integer"
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "notification-controller"
+                ]
+            }
+        },
+        "/api/notifications/stream": {
+            "get": {
+                "operationId": "stream",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/event-stream": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/SseEmitter"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "notification-controller"
+                ]
+            }
+        },
+        "/api/notifications/unread-count": {
+            "get": {
+                "operationId": "unreadCount",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "additionalProperties": {
+                                        "format": "int64",
+                                        "type": "integer"
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "notification-controller"
+                ]
+            }
+        },
+        "/api/notifications/{id}/read": {
+            "post": {
+                "operationId": "markRead",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "tags": [
+                    "notification-controller"
+                ]
+            }
+        },
+        "/internal/emails/account": {
+            "post": {
+                "operationId": "send",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AccountEmailRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "202": {
+                        "description": "Accepted"
+                    }
+                },
+                "tags": [
+                    "account-email-controller"
+                ]
+            }
+        }
+    },
+    "security": [
+        {
+            "bearerJwt": []
+        }
+    ],
+    "servers": [
+        {
+            "description": "Gateway (browser entry point)",
+            "url": "http://localhost:8090"
+        }
+    ]
+}

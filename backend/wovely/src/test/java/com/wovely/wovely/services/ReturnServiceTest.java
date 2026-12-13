@@ -22,8 +22,8 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.http.HttpStatus;
 
-import com.wovely.wovely.clients.CatalogClient;
 import com.wovely.common.error.ApiException;
+import com.wovely.common.events.SettlementRequested.Action;
 import com.wovely.wovely.models.EOrderStatus;
 import com.wovely.wovely.models.Order;
 import com.wovely.wovely.models.OrderItem;
@@ -31,6 +31,7 @@ import com.wovely.wovely.models.ReturnRequest;
 import com.wovely.wovely.repository.OrderRepository;
 import com.wovely.wovely.repository.ReturnRequestRepository;
 import com.wovely.wovely.security.OwnershipGuard;
+import com.wovely.wovely.support.Instructions;
 import com.wovely.wovely.support.Orders;
 
 /** PLAN.md 2.6 — return lifecycle with restock and refund. */
@@ -40,11 +41,8 @@ class ReturnServiceTest {
 
     @Mock ReturnRequestRepository returnRepository;
     @Mock OrderRepository orderRepository;
-    @Mock CatalogClient catalogClient;
-    @Mock com.wovely.wovely.clients.InventoryClient inventoryClient;
     @Mock OwnershipGuard ownership;
     @Mock AuditService auditService;
-    @Mock WalletService walletService;
 
     ReturnService service;
     Order order;
@@ -53,10 +51,7 @@ class ReturnServiceTest {
     @BeforeEach
     void setUp() {
         OrderService orderService = new OrderService(); // only transition() is used
-        orderService.walletService = walletService;
-        orderService.inventoryClient = inventoryClient;
-        service = new ReturnService(returnRepository, orderRepository, orderService, catalogClient, ownership, auditService,
-                walletService, inventoryClient);
+        service = new ReturnService(returnRepository, orderRepository, orderService, ownership, auditService);
         order = Orders.order("o-1", "buyer-1", "seller-1", EOrderStatus.DELIVERED); // p-1 × 2 @ 10 = 20
         when(orderRepository.findById("o-1")).thenReturn(Optional.of(order));
         when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -128,7 +123,11 @@ class ReturnServiceTest {
     void fullRefundRestocksItemsRecordsAmountAndRefundsTheOrder() {
         ReturnRequest updated = service.updateStatus("r-1", "REFUNDED");
         assertThat(updated.getStatus()).isEqualTo("REFUNDED");
-        verify(inventoryClient).release("seller-1", "p-1", 2);
+        assertThat(Instructions.stock(order)).as("restocked once, not again by the order's own refund").singleElement()
+            .satisfies(r -> {
+                assertThat(r.operationId()).isEqualTo("return:r-1");
+                assertThat(r.lines()).containsExactly(new com.wovely.common.events.StockReleaseRequested.Line("p-1", 2));
+            });
         assertThat(order.getRefundedCents()).isEqualTo(2000L);
         assertThat(order.getStatus()).isEqualTo(EOrderStatus.REFUNDED);
     }
@@ -141,8 +140,29 @@ class ReturnServiceTest {
         order.recomputeTotal(); // 20 items + 10 delivery
         service.updateStatus("r-1", "REFUNDED");
         assertThat(order.getStatus()).isEqualTo(EOrderStatus.REFUNDED);
-        verify(walletService).refundReturn(order, 2000L);
-        verify(walletService).refundRemaining(order); // the delivery fee goes back too
+        assertThat(Instructions.money(order)).satisfiesExactly(
+            items -> {
+                assertThat(items.action()).isEqualTo(Action.REFUND_AMOUNT);
+                assertThat(items.operationKey()).isEqualTo("return:r-1");
+                assertThat(items.amountCents()).isEqualTo(2000L);
+            },
+            rest -> assertThat(rest.action()).isEqualTo(Action.REFUND_ALL)); // the delivery fee goes back too
+    }
+
+    /** The order was saved, the return was not: the seller clicks again. */
+    @Test
+    void refundingTheSameReturnAgainChangesTheOrderOnlyOnce() {
+        ret.setItems(List.of(new OrderItem("p-1", "Basket", 1, 1000L, "")));
+        ret.setTotalCents(1000L);
+        when(returnRepository.save(any(ReturnRequest.class))).thenThrow(new IllegalStateException("mongo"))
+            .thenAnswer(inv -> inv.getArgument(0));
+        assertThatThrownBy(() -> service.updateStatus("r-1", "REFUNDED")).hasMessage("mongo");
+        ret.setStatus("ARRIVED"); // as still stored
+        service.updateStatus("r-1", "REFUNDED");
+        assertThat(order.getRefundedCents()).isEqualTo(1000L);
+        assertThat(Instructions.money(order)).hasSize(1);
+        assertThat(Instructions.stock(order)).hasSize(1);
+        assertThat(ret.getStatus()).isEqualTo("REFUNDED");
     }
 
     @Test
@@ -153,7 +173,7 @@ class ReturnServiceTest {
         ret.setTotalCents(1000L);
         service.updateStatus("r-1", "REFUNDED");
         assertThat(order.getStatus()).isEqualTo(EOrderStatus.DELIVERED);
-        verify(walletService, never()).refundRemaining(any());
+        assertThat(Instructions.money(order)).extracting(m -> m.action()).containsExactly(Action.REFUND_AMOUNT);
     }
 
     @Test
@@ -169,7 +189,7 @@ class ReturnServiceTest {
     void deniedIsAcceptedAndDoesNotRestock() {
         ret.setStatus("PICKED_UP");
         assertThat(service.updateStatus("r-1", "DENIED").getStatus()).isEqualTo("DENIED");
-        verify(inventoryClient, never()).release(anyString(), anyString(), anyInt());
+        assertThat(order.getOutbox()).isEmpty();
     }
 
     @Test
@@ -177,7 +197,7 @@ class ReturnServiceTest {
         ret.setStatus("REFUNDED");
         assertThatThrownBy(() -> service.updateStatus("r-1", "ARRIVED"))
             .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
-        verify(inventoryClient, never()).release(anyString(), anyString(), anyInt());
+        assertThat(order.getOutbox()).isEmpty();
     }
 
     @Test

@@ -34,7 +34,7 @@ public class DataSeeder implements ApplicationRunner {
     private final Environment environment;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    com.wovely.wovely.services.WalletService walletService;
+    com.wovely.wovely.clients.PaymentsClient payments;
 
     public DataSeeder(RoleRepository roleRepository, UserRepository userRepository, PasswordEncoder encoder,
             Environment environment) {
@@ -55,8 +55,12 @@ public class DataSeeder implements ApplicationRunner {
             seedUser("admin", "admin@wovely.com", "admin123", ERole.ROLE_ADMIN);
             seedUser("seller", "seller@wovely.com", "seller123", ERole.ROLE_SELLER);
             User buyer = seedUser("testuser", "user@wovely.com", "user123", ERole.ROLE_USER);
-            if (buyer != null && walletService != null) {
-                walletService.topUp(buyer.getId(), new java.math.BigDecimal("500")); // demo credit (PLAN.md 3.7)
+            if (buyer != null && payments != null) {
+                try {
+                    payments.topUp("seed:" + buyer.getId(), buyer.getId(), 50_000); // demo credit (PLAN.md 3.7)
+                } catch (RuntimeException e) {
+                    logger.warn("The demo buyer starts without money: {}", e.getMessage());
+                }
             }
         }
     }

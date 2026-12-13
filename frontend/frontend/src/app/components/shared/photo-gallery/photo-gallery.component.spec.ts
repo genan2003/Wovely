@@ -74,4 +74,30 @@ describe('PhotoGalleryComponent', () => {
     expect(root.querySelector('img')?.getAttribute('alt')).toBe('No photo of Willow basket yet');
     expect(root.querySelector('dialog')).toBeNull();
   });
+
+  it('opens the zoom view straight from a strip of thumbnails, also for a single photo (PLAN 9.2)', async () => {
+    const { fixture, root, dialog } = await setup([aStoredImage({ mediaId: 'a', alt: 'Torn seam' })]);
+    fixture.componentRef.setInput('strip', true);
+    await fixture.whenStable();
+    expect(root.querySelector('.gallery__main')).toBeNull();
+    const thumb = root.querySelector<HTMLButtonElement>('.gallery__thumb')!;
+    expect(thumb.getAttribute('aria-label')).toBe('Enlarge photo 1 of 1: Torn seam');
+    thumb.click();
+    expect(dialog!.showModal).toHaveBeenCalled();
+  });
+
+  /** Fresh data from the server brings equal photos in new objects, which NgOptimizedImage refuses on an existing <img>. */
+  it.each([false, true])('survives fresh data (strip: %o), keeping the images it has', async (strip) => {
+    const photos = () => [aStoredImage({ mediaId: 'a', alt: 'One' }), aStoredImage({ mediaId: 'b', alt: 'Two' })];
+    const { fixture, root } = await setup(photos());
+    fixture.componentRef.setInput('strip', strip);
+    await fixture.whenStable();
+    const before = root.querySelector('.gallery__thumb img');
+    fixture.componentRef.setInput('photos', photos());
+    await fixture.whenStable();
+    expect(root.querySelector('.gallery__thumb img')).toBe(before);
+    fixture.componentRef.setInput('photos', [photos()[0], aStoredImage({ mediaId: 'b', alt: 'Two, closer' })]);
+    await fixture.whenStable();
+    expect(root.querySelectorAll('.gallery__thumb')[1].getAttribute('aria-label')).toContain('Two, closer');
+  });
 });

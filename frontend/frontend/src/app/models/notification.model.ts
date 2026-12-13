@@ -1,5 +1,5 @@
 /** What a notification is about (PLAN.md 8.3); preferences are kept per type. */
-export type NotificationType = 'ORDER_UPDATE' | 'RETURN_UPDATE' | 'LISTING_MODERATION' | 'ACCOUNT' | 'CHAT';
+export type NotificationType = 'ORDER_UPDATE' | 'RETURN_UPDATE' | 'DISPUTE_UPDATE' | 'LISTING_MODERATION' | 'ACCOUNT' | 'CHAT';
 export type NotificationChannel = 'IN_APP' | 'EMAIL';
 export type NotificationLanguage = 'ro' | 'en';
 
@@ -37,5 +37,5 @@ export interface NotificationPreferencesUpdate {
 }
 
 export const NOTIFICATION_TYPES: readonly NotificationType[] = [
-  'ORDER_UPDATE', 'RETURN_UPDATE', 'LISTING_MODERATION', 'ACCOUNT', 'CHAT',
+  'ORDER_UPDATE', 'RETURN_UPDATE', 'DISPUTE_UPDATE', 'LISTING_MODERATION', 'ACCOUNT', 'CHAT',
 ];

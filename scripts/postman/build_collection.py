@@ -74,6 +74,7 @@ INVENTORY = "{{baseUrlInventory}}"
 MEDIA = "{{baseUrlMedia}}"
 SEARCH = "{{baseUrlSearch}}"
 NOTIFY = "{{baseUrlNotifications}}"
+PAYMENTS = "{{baseUrlPayments}}"
 MAILPIT = "{{baseUrlMailpit}}"
 GATEWAY = "{{baseUrlGateway}}"
 WEB = "{{baseUrlWeb}}"
@@ -354,16 +355,20 @@ pm.test("does not expose email", () => pm.expect(body).to.not.have.property("ema
 ])
 
 def expect_stock(expected):
-    """Inventory owns stock (PLAN 4.2): it must show the value at once; the catalog's read model is fed
-    by RabbitMQ events, so poll it (up to ~5 s) until it catches up."""
+    """Inventory owns stock (PLAN 4.2) and the catalog's read model is fed by its events. Stock of cancelled and returned
+    orders is released by a message too (PLAN 8.4), so poll both (up to ~5 s) until they show the value."""
     return f"""
-pm.sendRequest({{ url: pm.variables.replaceIn("{{{{baseUrlInventory}}}}/api/inventory/seller/{{{{sellerId}}}}/product/{{{{productId}}}}"),
-  method: "GET", header: {{ Authorization: "Bearer " + pm.collectionVariables.get("sellerToken") }} }}, (err, res) => {{
-  pm.test("inventory (stock owner) shows {expected}", () => {{
-    pm.expect(err).to.be.null;
-    pm.expect(res.json().stockQuantity).to.eql({expected});
+(function pollInventory(left) {{
+  pm.sendRequest({{ url: pm.variables.replaceIn("{{{{baseUrlInventory}}}}/api/inventory/seller/{{{{sellerId}}}}/product/{{{{productId}}}}"),
+    method: "GET", header: {{ Authorization: "Bearer " + pm.collectionVariables.get("sellerToken") }} }}, (err, res) => {{
+    const seen = err ? undefined : res.json().stockQuantity;
+    if (seen === {expected} || left === 0) {{
+      pm.test("inventory (stock owner) shows {expected}", () => pm.expect(seen).to.eql({expected}));
+    }} else {{
+      setTimeout(() => pollInventory(left - 1), 250);
+    }}
   }});
-}});
+}})(20);
 (function pollCatalog(left) {{
   pm.sendRequest({{ url: pm.variables.replaceIn("{{{{baseUrlProducts}}}}/api/products/{{{{productId}}}}"), method: "GET" }}, (err, res) => {{
     const seen = err ? undefined : res.json().stockQuantity;
@@ -670,6 +675,11 @@ pm.test("has items and counters", () => pm.expect(pm.response.json()).to.include
         body={"stockQuantity": 999}, tests=status(401)),
     req("Inventory stock API without key → 401 (PLAN 1.3 / 4.2)", "POST", f"{INVENTORY}/internal/inventory/stock/{{{{productId}}}}/reserve",
         body={"quantity": 1}, tests=status(401)),
+    req("Undoing a reservation without the service key → 401 (PLAN 8.4)", "POST", f"{INVENTORY}/internal/inventory/stock/{{{{productId}}}}/undo",
+        body={"sellerId": "{{sellerId}}", "operationId": "postman"}, tests=status(401)),
+    req("Undoing a reservation as its seller → 403 (PLAN 8.4)", "POST", f"{INVENTORY}/internal/inventory/stock/{{{{productId}}}}/undo", token="sellerToken",
+        body={"sellerId": "{{sellerId}}", "operationId": "postman"}, tests=f"""{status(403)}
+{expect_stock(10)}"""),
     req("Inventory without token → 401", "GET", f"{INVENTORY}/api/inventory/seller/{{{{sellerId}}}}",
         tests=NO_TOKEN_REJECTED),
     req("Inventory dashboard without token → 401", "GET", f"{INVENTORY}/api/inventory/seller/{{{{sellerId}}}}/dashboard",
@@ -704,7 +714,7 @@ gateway = folder("Gateway", "Single entry point (Spring Cloud Gateway): routing,
 pm.test("array of products", () => pm.expect(pm.response.json()).to.be.an("array"));
 pm.test("rate-limit headers present", () => pm.expect(pm.response.headers.has("X-RateLimit-Remaining")).to.be.true);
 {ONE_CORRELATION_ID}"""),
-    req("Wallet is routed to core (token passes the edge)", "GET", f"{GATEWAY}/api/wallet", token="buyerToken",
+    req("Wallet is routed to payments (token passes the edge)", "GET", f"{GATEWAY}/api/wallet", token="buyerToken",
         tests=f"""{status(200)}
 pm.test("wallet shape", () => pm.expect(pm.response.json()).to.have.property("balanceCents"));"""),
     req("Inventory is routed to inventory", "GET", f"{GATEWAY}/api/inventory/seller/{{{{sellerId}}}}", token="sellerToken",
@@ -754,15 +764,39 @@ ADDRESS = {"label": "QA", "recipientName": "Ana Pop", "street": "Str. Florilor 3
            "postalCode": "550000", "country": "Romania", "phone": "+40 712 345 678"}
 
 orders_buyer = folder("Orders – Buyer", "Address book, checkout with real-time stock deduction, cancellation with auto-restock, buyer order history.", [
-    req("Wallet needs a token → 401 (PLAN 3.7)", "GET", f"{CORE}/api/wallet", tests=status(401)),
-    req("Invalid top-ups → 400", "POST", f"{CORE}/api/wallet/top-up", token="buyerToken",
+    req("Wallet needs a token → 401 (PLAN 3.7)", "GET", f"{PAYMENTS}/api/wallet", tests=status(401)),
+    req("Invalid top-ups → 400", "POST", f"{PAYMENTS}/api/wallet/top-up", token="buyerToken",
         body={"amount": -5},
         tests=f"""{status(400)}
 const bad = [{{ amount: 5000.01 }}, {{ amount: 1.001 }}, {{}}];
-bad.forEach(b => pm.sendRequest({{ url: pm.variables.replaceIn("{{{{baseUrlCore}}}}/api/wallet/top-up"), method: "POST",
+bad.forEach(b => pm.sendRequest({{ url: pm.variables.replaceIn("{{{{baseUrlPayments}}}}/api/wallet/top-up"), method: "POST",
   header: {{ "Content-Type": "application/json", Authorization: "Bearer " + pm.collectionVariables.get("buyerToken") }},
   body: {{ mode: "raw", raw: JSON.stringify(b) }} }}, (err, res) => pm.test("rejects " + JSON.stringify(b), () => pm.expect(res.code).to.eql(400))));"""),
-    req("Buyer tops up the demo wallet (amount only, card data ignored)", "POST", f"{CORE}/api/wallet/top-up", token="buyerToken",
+    req("Top-up with an idempotency key (PLAN 10.4)", "POST", f"{PAYMENTS}/api/wallet/top-up", token="buyerToken",
+        headers={"Idempotency-Key": "{{topUpKey}}"}, body={"amount": 5},
+        pre='pm.collectionVariables.set("topUpKey", pm.variables.replaceIn("{{$guid}}"));',
+        tests=f"""{status(200)}
+pm.test("first answer is not a replay", () => pm.expect(pm.response.headers.has("Idempotency-Replayed")).to.be.false);
+pm.collectionVariables.set("keyedBalance", pm.response.json().balanceCents);"""),
+    req("Same top-up again → credited once, same answer (PLAN 10.4)", "POST", f"{PAYMENTS}/api/wallet/top-up", token="buyerToken",
+        headers={"Idempotency-Key": "{{topUpKey}}"}, body={"amount": 5},
+        tests=f"""{status(200)}
+pm.test("marked as a replay", () => pm.expect(pm.response.headers.get("Idempotency-Replayed")).to.eql("true"));
+pm.test("same balance", () => pm.expect(pm.response.json().balanceCents).to.eql(Number(pm.collectionVariables.get("keyedBalance"))));
+pm.sendRequest({{ url: pm.variables.replaceIn("{{{{baseUrlPayments}}}}/api/wallet"), method: "GET",
+  header: {{ Authorization: "Bearer " + pm.collectionVariables.get("buyerToken") }} }}, (err, res) =>
+  pm.test("wallet credited once", () => pm.expect(res.json().balanceCents).to.eql(Number(pm.collectionVariables.get("keyedBalance")))));"""),
+    req("Same key for another amount → 422 (PLAN 10.4)", "POST", f"{PAYMENTS}/api/wallet/top-up", token="buyerToken",
+        headers={"Idempotency-Key": "{{topUpKey}}"}, body={"amount": 6},
+        tests=f"""{status(422)}
+pm.test("explains the key", () => pm.expect(pm.response.json().message).to.match(/already used for a different request/i));"""),
+    req("Malformed idempotency key → 400 (PLAN 10.4)", "POST", f"{PAYMENTS}/api/wallet/top-up", token="buyerToken",
+        headers={"Idempotency-Key": "short"}, body={"amount": 5},
+        tests=f"""{status(400)}
+pm.test("names the header", () => pm.expect(pm.response.json().message).to.include("Idempotency-Key"));"""),
+    req("Idempotency key without a token → 401 (PLAN 10.4)", "POST", f"{PAYMENTS}/api/wallet/top-up",
+        headers={"Idempotency-Key": "{{topUpKey}}"}, body={"amount": 5}, tests=status(401)),
+    req("Buyer tops up the demo wallet (amount only, card data ignored)", "POST", f"{PAYMENTS}/api/wallet/top-up", token="buyerToken",
         body={"amount": 1000, "cardNumber": "4111111111111111"},
         tests=f"""{status(200)}
 {JSON_OK}
@@ -809,12 +843,14 @@ pm.test("explains the balance", () => pm.expect(pm.response.json().message).to.m
 pm.test("asks for an address", () => pm.expect(pm.response.json().message).to.match(/shipping address/i));
 {expect_stock(10)}"""),
     req("Create order A (qty 2, saved address) → stock 10→8", "POST", f"{CORE}/api/orders", token="buyerToken",
+        headers={"Idempotency-Key": "{{checkoutKey}}"},
+        pre='pm.collectionVariables.set("checkoutKey", pm.variables.replaceIn("{{$guid}}"));',
         body={"deliveryOption": "BICYCLE", "addressId": "{{addressId}}", "items": [{"productId": "{{productId}}", "quantity": 2}]},
         tests=f"""{status(201)}
 {JSON_OK}
 pm.test("ships to the formatted address-book entry", () =>
   pm.expect(body.shippingAddress).to.eql("Ana Pop, Str. Florilor 3, 550000 Sibiu, Romania, tel. +40 712 345 678"));
-pm.sendRequest({{ url: pm.variables.replaceIn("{{{{baseUrlCore}}}}/api/wallet"), method: "GET",
+pm.sendRequest({{ url: pm.variables.replaceIn("{{{{baseUrlPayments}}}}/api/wallet"), method: "GET",
   header: {{ Authorization: "Bearer " + pm.collectionVariables.get("buyerToken") }} }}, (err, res) => {{
   pm.test("wallet debited by exactly the order total in cents (PLAN 3.7, 7.5)", () =>
     pm.expect(res.json().balanceCents).to.eql(Number(pm.collectionVariables.get("walletBefore")) - body.totalCents));
@@ -834,6 +870,13 @@ pm.test("belongs to buyer and seller", () => {{
   pm.expect(body.sellerId).to.eql(pm.collectionVariables.get("sellerId"));
 }});
 pm.collectionVariables.set("orderAId", body.id);
+{expect_stock(8)}"""),
+    req("Checkout sent twice → the same order, stock still 8 (PLAN 10.4)", "POST", f"{CORE}/api/orders", token="buyerToken",
+        headers={"Idempotency-Key": "{{checkoutKey}}"},
+        body={"deliveryOption": "BICYCLE", "addressId": "{{addressId}}", "items": [{"productId": "{{productId}}", "quantity": 2}]},
+        tests=f"""{status(201)}
+pm.test("marked as a replay", () => pm.expect(pm.response.headers.get("Idempotency-Replayed")).to.eql("true"));
+pm.test("same order", () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get("orderAId")));
 {expect_stock(8)}"""),
     req("Buyer deletes the address (keeps the book small across runs)", "DELETE", f"{CORE}/api/user/addresses/{{{{addressId}}}}", token="buyerToken",
         tests=f"""{status(204)}
@@ -857,17 +900,24 @@ pm.test("timeline: placed, then cancelled by the buyer with the reason (PLAN 7.1
   pm.expect(t[1]).to.not.have.property("actorId");
 }});
 {expect_stock(10)}"""),
-    req("Cancelling refunded the wallet; ledger shows payment + refund (PLAN 3.7)", "GET", f"{CORE}/api/wallet/transactions?limit=10", token="buyerToken",
+    req("Cancelling refunded the wallet; ledger shows payment + refund (PLAN 3.7)", "GET", f"{PAYMENTS}/api/wallet/transactions?limit=10", token="buyerToken",
         tests=f"""{status(200)}
-const tx = pm.response.json().filter(t => t.orderId === pm.collectionVariables.get("orderAId"));
-pm.test("PAYMENT and REFUND of the same amount", () => {{
-  const pay = tx.find(t => t.type === "PAYMENT"), ref = tx.find(t => t.type === "REFUND");
-  pm.expect(pay, "payment").to.exist;
-  pm.expect(ref, "refund").to.exist;
-  pm.expect(ref.amountCents).to.eql(-pay.amountCents);
-}});
-pm.test("balance back to before the order", () =>
-  pm.expect(pm.response.json()[0].balanceAfterCents).to.eql(Number(pm.collectionVariables.get("walletBefore"))));"""),
+const orderA = pm.collectionVariables.get("orderAId");
+(function poll(left) {{ // the refund travels as a message (PLAN 8.4)
+  pm.sendRequest({{ url: pm.variables.replaceIn("{{{{baseUrlPayments}}}}/api/wallet/transactions?limit=10"), method: "GET",
+    header: {{ Authorization: "Bearer " + pm.collectionVariables.get("buyerToken") }} }}, (err, res) => {{
+    const all = err ? [] : res.json(), tx = all.filter(t => t.orderId === orderA);
+    const pay = tx.filter(t => t.type === "PAYMENT"), ref = tx.filter(t => t.type === "REFUND");
+    if (!ref.length && left > 0) {{ return setTimeout(() => poll(left - 1), 250); }}
+    pm.test("one PAYMENT and one REFUND of the same amount", () => {{
+      pm.expect(pay).to.have.lengthOf(1);
+      pm.expect(ref).to.have.lengthOf(1);
+      pm.expect(ref[0].amountCents).to.eql(-pay[0].amountCents);
+    }});
+    pm.test("balance back to before the order", () =>
+      pm.expect(all[0].balanceAfterCents).to.eql(Number(pm.collectionVariables.get("walletBefore"))));
+  }});
+}})(20);"""),
     req("Cancel order A again → no double restock", "POST", f"{CORE}/api/orders/{{{{orderAId}}}}/cancel", token="buyerToken",
         body={"reason": "again"},
         tests=f"""{status(200)}
@@ -945,6 +995,33 @@ pm.test("one item, qty 1", () => {{
 ])
 
 # --------------------------------------------------------------------------- Orders – Seller
+
+BOOKS_BALANCE = f"""{status(200)}
+{JSON_OK}
+pm.test("all accounts add up to zero", () => pm.expect(body.sumCents).to.eql(0));
+pm.test("no account or order disagrees with its entries", () => {{
+  pm.expect(body.mismatchedAccounts).to.be.empty;
+  pm.expect(body.mismatchedOrders).to.be.empty;
+  pm.expect(body.balanced).to.be.true;
+}});"""
+
+payments = folder("Payments", "PLAN.md 8.4 — the PostgreSQL double-entry ledger: access rules and the trial balance. "
+                  "Wallet, checkout and refund requests are in the order folders.", [
+    req("Core has no wallet any more → 404", "GET", f"{CORE}/api/wallet", token="buyerToken", tests=status(404)),
+    req("Buyer reads the own transactions", "GET", f"{PAYMENTS}/api/wallet/transactions?limit=5", token="buyerToken",
+        tests=f"""{status(200)}
+pm.test("a list of at most 5", () => pm.expect(pm.response.json()).to.be.an("array").with.lengthOf.at.most(5));"""),
+    req("The old wallets can't be imported by an admin → 403", "POST", f"{PAYMENTS}/internal/payments/import/start", token="adminToken",
+        tests=status(403)),
+    req("Holding order money without the service key → 401", "PUT", f"{PAYMENTS}/internal/payments/orders/x/hold",
+        body={"orderNumber": "x", "buyerId": "x", "sellerId": "x", "amountCents": 1}, tests=status(401)),
+    req("Holding order money as an admin → 403", "PUT", f"{PAYMENTS}/internal/payments/orders/x/hold", token="adminToken",
+        body={"orderNumber": "x", "buyerId": "x", "sellerId": "x", "amountCents": 1}, tests=status(403)),
+    req("Trial balance without a token → 401", "GET", f"{PAYMENTS}/api/admin/payments/trial-balance", tests=status(401)),
+    req("Trial balance as a buyer → 403", "GET", f"{PAYMENTS}/api/admin/payments/trial-balance", token="buyerToken",
+        tests=status(403)),
+    req("The books balance", "GET", f"{GATEWAY}/api/admin/payments/trial-balance", token="adminToken", tests=BOOKS_BALANCE),
+])
 
 orders_seller = folder("Orders – Seller", "Seller order lifecycle, edit lock, eco label and manual (off-platform) orders.", [
     req("Seller lists own orders", "GET", f"{CORE}/api/seller/orders/seller/{{{{sellerId}}}}", token="sellerToken",
@@ -1155,8 +1232,8 @@ pm.test("isDisputed + reason survived the save", () => {{
     req("Disputed orders list contains order B", "GET", f"{CORE}/api/admin/orders/disputed", token="adminToken",
         tests=f"""{status(200)}
 pm.test("listed", () => pm.expect(pm.response.json().map(o => o.id)).to.include(pm.collectionVariables.get("orderBId")));"""),
-    req("Resolve dispute without newStatus → 400", "POST", f"{CORE}/api/admin/orders/{{{{orderBId}}}}/intervene", token="adminToken",
-        body={"action": "RESOLVE_DISPUTE"}, tests=status(400)),
+    req("No other intervention while it is disputed → 409 (PLAN 9.2)", "POST", f"{CORE}/api/admin/orders/{{{{orderBId}}}}/intervene", token="adminToken",
+        body={"action": "FORCE_REFUND", "reason": "shortcut"}, tests=status(409)),
     req("Resolve dispute → back to SHIPPED", "POST", f"{CORE}/api/admin/orders/{{{{orderBId}}}}/intervene", token="adminToken",
         body={"action": "RESOLVE_DISPUTE", "newStatus": "SHIPPED", "reason": "Photos show intact parcel"},
         tests=f"""{status(200)}
@@ -1323,6 +1400,8 @@ pm.test("return window: 30 days from delivery", () => {{
     req("Return on a cancelled order → 409 (PLAN 2.6)", "POST", f"{CORE}/api/returns", token="buyerToken",
         body={"orderId": "{{orderAId}}", "items": [{"productId": "{{productId}}"}]}, tests=status(409)),
     req("Buyer requests return for order B", "POST", f"{CORE}/api/returns", token="buyerToken",
+        headers={"Idempotency-Key": "{{returnKey}}"},
+        pre='pm.collectionVariables.set("returnKey", pm.variables.replaceIn("{{$guid}}"));',
         body=json.dumps({
             "orderId": "{{orderBId}}", "orderNumber": "{{orderBNumber}}", "buyerId": "{{buyerId}}",
             "sellerId": "{{sellerId}}", "sellerName": "seller", "reason": "Colour differs from photo",
@@ -1338,6 +1417,17 @@ pm.test("status and amounts come from the server", () => {{
   pm.expect(body.totalAmount).to.eql(Number(pm.collectionVariables.get("productPrice")));
 }});
 pm.collectionVariables.set("returnId", body.id);"""),
+    req("Return sent twice → the same return (PLAN 10.4)", "POST", f"{CORE}/api/returns", token="buyerToken",
+        headers={"Idempotency-Key": "{{returnKey}}"},
+        body=json.dumps({
+            "orderId": "{{orderBId}}", "orderNumber": "{{orderBNumber}}", "buyerId": "{{buyerId}}",
+            "sellerId": "{{sellerId}}", "sellerName": "seller", "reason": "Colour differs from photo",
+            "status": "PICKED_UP", "totalAmount": "{{productPrice}}",
+            "items": [{"productId": "{{productId}}", "productName": "QA Woven Basket", "quantity": 1, "price": "{{productPrice}}"}],
+        }, indent=2).replace('"{{productPrice}}"', "{{productPrice}}"),
+        tests=f"""{status(200)}
+pm.test("marked as a replay", () => pm.expect(pm.response.headers.get("Idempotency-Replayed")).to.eql("true"));
+pm.test("same return", () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get("returnId")));"""),
     req("Duplicate return for same item → 400", "POST", f"{CORE}/api/returns", token="buyerToken",
         body={"orderId": "{{orderBId}}", "buyerId": "{{buyerId}}", "sellerId": "{{sellerId}}",
               "items": [{"productId": "{{productId}}", "quantity": 1}]},
@@ -1393,6 +1483,134 @@ pm.test("is an array", () => pm.expect(pm.response.json()).to.be.an("array").tha
 ])
 
 # --------------------------------------------------------------------------- Reports
+
+DISPUTE = f"{CORE}/api/orders/{{{{orderDId}}}}/dispute"
+DECISION = f"{CORE}/api/admin/disputes/{{{{orderDId}}}}/decision"
+
+def seller_moves(to):
+    return req(f"Seller moves order D to {to}", "PATCH", f"{CORE}/api/seller/orders/{{{{orderDId}}}}/status", token="sellerToken",
+               body={"status": to}, tests=status(200))
+
+disputes = folder("Disputes", "PLAN.md 9.2 — a buyer disputes an order with a photo, the seller contests, an admin splits the money.", [
+    *photo_upload("Evidence", "buyerToken", "DISPUTE", "evidence"),
+    *photo_upload("Seller's photo", "sellerToken", "DISPUTE", "sellerEvidence"),
+    *photo_upload("Review photo", "buyerToken", "REVIEW", "notEvidence"),
+    req("Evidence is private: the seller can't look it up → 404", "GET", f"{MEDIA}/api/media/{{{{evidenceId}}}}", token="sellerToken", tests=status(404)),
+    req("Create order D (qty 1)", "POST", f"{CORE}/api/orders", token="buyerToken", body=order_body_raw(1),
+        tests=f"""{status(201)}
+{JSON_OK}
+pm.collectionVariables.set("orderDId", body.id);
+pm.collectionVariables.set("orderDTotal", body.totalCents);"""),
+    req("A fresh order can't be disputed → 409", "POST", DISPUTE, token="buyerToken", body={"reason": "NOT_AS_DESCRIBED", "text": "x"}, tests=status(409)),
+    seller_moves("CONFIRMED"),
+    seller_moves("PROCESSING"),
+    req("Seller buys the label of order D", "POST", f"{CORE}/api/seller/orders/{{{{orderDId}}}}/eco-label", token="sellerToken", body={}, tests=status(200)),
+    seller_moves("SHIPPED"),
+    req("Missing parcel before the promised day → 409 with the date", "POST", DISPUTE, token="buyerToken", body={"reason": "NOT_RECEIVED", "text": "Where is it?"},
+        tests=f"""{status(409)}
+pm.test("names the day", () => pm.expect(pm.response.json().message).to.match(/from \\d{{4}}-\\d{{2}}-\\d{{2}}/));"""),
+    req("Buyer sees from when order D can be disputed", "GET", f"{CORE}/api/orders/{{{{orderDId}}}}", token="buyerToken",
+        tests=f"""{status(200)}
+{JSON_OK}
+pm.test("not yet, but soon", () => {{
+  pm.expect(body.dispute.canOpen).to.be.false;
+  pm.expect(body.dispute.reasons).to.eql([]);
+  pm.expect(new Date(body.dispute.openableFrom)).to.be.above(new Date());
+}});"""),
+    seller_moves("DELIVERED"),
+    req("Seller can't complete the order and pay themselves → 409", "PATCH", f"{CORE}/api/seller/orders/{{{{orderDId}}}}/status", token="sellerToken",
+        body={"status": "COMPLETED"}, tests=status(409)),
+    req("No dispute yet → 404", "GET", DISPUTE, token="buyerToken", tests=status(404)),
+    req("Report without a description → 400", "POST", DISPUTE, token="buyerToken", body={"reason": "NOT_AS_DESCRIBED", "text": " "}, tests=status(400)),
+    req("Report without a token → 401", "POST", DISPUTE, body={"reason": "NOT_AS_DESCRIBED", "text": "x"}, tests=status(401)),
+    req("Somebody else can't report it → 403", "POST", DISPUTE, token="newUserToken", body={"reason": "NOT_AS_DESCRIBED", "text": "x"}, tests=status(403)),
+    req("Somebody else's photo as evidence → 403", "POST", DISPUTE, token="buyerToken",
+        body={"reason": "NOT_AS_DESCRIBED", "text": "x", "photos": [{"mediaId": "{{sellerEvidenceId}}", "alt": "x"}]}, tests=status(403)),
+    req("A photo uploaded for a review → 400", "POST", DISPUTE, token="buyerToken",
+        body={"reason": "NOT_AS_DESCRIBED", "text": "x", "photos": [{"mediaId": "{{notEvidenceId}}", "alt": "x"}]}, tests=status(400)),
+    req("A photo without a description → 400", "POST", DISPUTE, token="buyerToken",
+        body={"reason": "NOT_AS_DESCRIBED", "text": "x", "photos": [{"mediaId": "{{evidenceId}}"}]}, tests=status(400)),
+    req("The refusals changed nothing: no dispute", "GET", DISPUTE, token="buyerToken", tests=status(404)),
+    req("Buyer reports a problem with a photo", "POST", DISPUTE, token="buyerToken",
+        body={"reason": "NOT_AS_DESCRIBED", "text": "The basket is smaller than described",
+              "photos": [{"mediaId": "{{evidenceId}}", "alt": "The basket next to a ruler"}]},
+        tests=f"""{status(201)}
+{JSON_OK}
+pm.test("open, with 72 hours for the seller", () => {{
+  pm.expect(body.state).to.eql("OPEN");
+  pm.expect((new Date(body.respondBy) - new Date(body.openedAt)) / 3600000).to.be.closeTo(72, 0.1);
+  pm.expect(body.actions).to.have.members(["MESSAGE", "WITHDRAW"]);
+  pm.expect(body.viewer).to.eql("BUYER");
+}});"""),
+    req("The buyer can't take the evidence back → 409", "DELETE", f"{MEDIA}/api/media/{{{{evidenceId}}}}", token="buyerToken", tests=status(409)),
+    req("The same photo again → 409", "POST", DISPUTE + "/messages", token="buyerToken",
+        body={"text": "Again", "photos": [{"mediaId": "{{evidenceId}}", "alt": "x"}]}, tests=status(409)),
+    req("The seller sees the photo in the dispute", "GET", DISPUTE, token="sellerToken",
+        tests=f"""{status(200)}
+{JSON_OK}
+const photo = body.messages[0].photos[0];
+pm.test("with its description", () => pm.expect(photo.alt).to.eql("The basket next to a ruler"));
+pm.sendRequest(pm.variables.replaceIn("{{{{baseUrlWeb}}}}") + photo.urls.thumb, (err, res) => pm.test("and it loads", () => {{
+  pm.expect(res.code).to.eql(200);
+  pm.expect(res.headers.get("Content-Type")).to.match(/^image\\//);
+}}));"""),
+    req("Order lists don't contain the evidence", "GET", f"{CORE}/api/orders/buyer/{{{{buyerId}}}}", token="buyerToken",
+        tests=f"""{status(200)}
+pm.test("no photo links", () => pm.expect(pm.response.text()).to.not.include(pm.collectionVariables.get("evidenceId")));"""),
+    req("Reporting it twice → 409", "POST", DISPUTE, token="buyerToken", body={"reason": "NOT_AS_DESCRIBED", "text": "x"}, tests=status(409)),
+    req("The order is frozen: completing → 409", "POST", f"{CORE}/api/orders/{{{{orderDId}}}}/complete", token="buyerToken", tests=status(409)),
+    req("The order is frozen: returning → 409", "POST", f"{CORE}/api/returns", token="buyerToken",
+        body={"orderId": "{{orderDId}}", "items": [{"productId": "{{productId}}"}]}, tests=status(409)),
+    req("Somebody else can't read the dispute → 403", "GET", DISPUTE, token="newUserToken", tests=status(403)),
+    req("Admin can't decide while the seller has time → 409", "POST", DECISION, token="adminToken", body={"outcome": "REFUNDED", "explanation": "x"}, tests=status(409)),
+    req("Buyer can't answer for the seller → 403", "POST", DISPUTE + "/response", token="buyerToken", body={"action": "REFUND"}, tests=status(403)),
+    req("Contesting needs a reason → 400", "POST", DISPUTE + "/response", token="sellerToken", body={"action": "CONTEST"}, tests=status(400)),
+    req("Seller contests", "POST", DISPUTE + "/response", token="sellerToken", body={"action": "CONTEST", "text": "The size is in the listing", "photos": [{"mediaId": "{{sellerEvidenceId}}", "alt": "Size on the label"}]},
+        tests=f"""{status(200)}
+pm.test("with an admin now", () => pm.expect(pm.response.json().state).to.eql("UNDER_REVIEW"));"""),
+    req("Admin writes to both", "POST", DISPUTE + "/messages", token="adminToken", body={"text": "We are comparing the listing"},
+        tests=f"""{status(200)}
+pm.test("three messages, the last from Wovely", () => {{
+  const m = pm.response.json().messages;
+  pm.expect(m).to.have.lengthOf(3);
+  pm.expect(m[2].authorName).to.eql("Wovely");
+}});"""),
+    req("It is in the admins' queue", "GET", f"{CORE}/api/admin/disputes?state=UNDER_REVIEW&size=100", token="adminToken",
+        tests=f"""{status(200)}
+pm.test("contains order D", () => pm.expect(pm.response.json().disputes.map(d => d.orderId)).to.include(pm.collectionVariables.get("orderDId")));"""),
+    req("The queue is for admins → 403", "GET", f"{CORE}/api/admin/disputes", token="sellerToken", tests=status(403)),
+    req("Seller can't decide → 403", "POST", DECISION, token="sellerToken", body={"outcome": "SELLER_PAID", "explanation": "x"}, tests=status(403)),
+    req("A share above the total → 400", "POST", DECISION, token="adminToken", body={"outcome": "SPLIT", "refundAmount": 99999, "explanation": "x"}, tests=status(400)),
+    req("Admin splits: 5 RON to the buyer", "POST", DECISION, token="adminToken",
+        body={"outcome": "SPLIT", "refundAmount": 5, "explanation": "The listing shows the size, but not clearly"},
+        tests=f"""{status(200)}
+{JSON_OK}
+pm.test("decided, with the share and the reason", () => {{
+  pm.expect(body.state).to.eql("SPLIT");
+  pm.expect(body.refundCents).to.eql(500);
+  pm.expect(body.explanation).to.include("not clearly");
+}});
+(function poll(left) {{ // the money travels as a message
+  pm.sendRequest({{ url: pm.variables.replaceIn("{{{{baseUrlPayments}}}}/api/wallet/transactions?limit=20"), method: "GET",
+    header: {{ Authorization: "Bearer " + pm.collectionVariables.get("buyerToken") }} }}, (err, res) => {{
+    const mine = err ? [] : res.json().filter(t => t.orderId === pm.collectionVariables.get("orderDId") && t.type === "REFUND");
+    if (!mine.length && left > 0) {{ return setTimeout(() => poll(left - 1), 250); }}
+    pm.test("the buyer got 5.00 RON, named as a dispute refund", () => {{
+      pm.expect(mine).to.have.lengthOf(1);
+      pm.expect(mine[0].amountCents).to.eql(500);
+      pm.expect(mine[0].description).to.include("Dispute refund");
+    }});
+  }});
+}})(20);"""),
+    req("The order is completed", "GET", f"{CORE}/api/orders/{{{{orderDId}}}}", token="buyerToken",
+        tests=f"""{status(200)}
+pm.test("COMPLETED, no longer disputed", () => {{
+  pm.expect(pm.response.json().status).to.eql("COMPLETED");
+  pm.expect(pm.response.json().dispute.canOpen).to.be.false;
+}});"""),
+    req("The decision is final → 409", "POST", DECISION, token="adminToken", body={"outcome": "REFUNDED", "explanation": "x"}, tests=status(409)),
+    req("No new dispute after a decision → 409", "POST", DISPUTE, token="buyerToken", body={"reason": "NOT_AS_DESCRIBED", "text": "x"}, tests=status(409)),
+])
 
 reports = folder("Reports", "Flagged content queue; admin may read chat logs only through a CHAT report (PLAN 3.2).", [
     req("Buyer reports chat with seller (other user's id)", "POST", f"{CORE}/api/reports", token="buyerToken",
@@ -1645,6 +1863,8 @@ pm.test("not listed", () => pm.expect(pm.response.json().map(p => p.id)).to.not.
         body=order_body_raw(1), tests=status(400)),
     req("Archived listing leaves the search index (PLAN 8.2)", "GET", f"{SEARCH}/api/search?q=woven%20basket",
         tests=poll_search("q=woven%20basket", "!" + HAS_PRODUCT, "the archived listing is no longer found")),
+    req("After everything the books still balance (PLAN 8.4)", "GET", f"{PAYMENTS}/api/admin/payments/trial-balance", token="adminToken",
+        tests=BOOKS_BALANCE),
 ])
 
 # --------------------------------------------------------------------------- collections
@@ -1684,6 +1904,13 @@ pm.test("entry shape: id, type, title, body, link, read, createdAt; no owner id"
   pm.expect(n.link).to.eql("/cart?tab=shipped");
 });
 pm.test("page shape with the unread count", () => pm.expect(body).to.include.keys("items", "page", "size", "total", "unread"));""")),
+    req("Seller is told about the dispute, with the deadline (PLAN 9.2)", "GET", f"{NOTIFY}/api/notifications?size=50", token="sellerToken",
+        tests=status(200) + "\n" + poll_get(f"{NOTIFY}/api/notifications?size=50", "sellerToken",
+        '(body.items || []).some(n => n.type === "DISPUTE_UPDATE" && n.link === "/orders/" + pm.collectionVariables.get("orderDId") + "/dispute" && /\\d{2}\\.\\d{2}\\.\\d{4}, \\d{2}:\\d{2}/.test(n.body))',
+        "a DISPUTE_UPDATE entry names the date")),
+    req("Buyer is told about the decision and the amount (PLAN 9.2)", "GET", f"{NOTIFY}/api/notifications?size=50", token="buyerToken",
+        tests=status(200) + "\n" + poll_get(f"{NOTIFY}/api/notifications?size=50", "buyerToken",
+        '(body.items || []).some(n => n.type === "DISPUTE_UPDATE" && n.body.includes("5.00 RON"))', "5.00 RON are mentioned")),
     req("Seller is told about the buyer's chat message", "GET", f"{NOTIFY}/api/notifications?size=50", token="sellerToken",
         tests=status(200) + "\n" + poll_get(f"{NOTIFY}/api/notifications?size=50", "sellerToken",
         '(body.items || []).some(n => n.type === "CHAT" && n.link === "/messages")', "a CHAT entry for the seller")),
@@ -1711,7 +1938,7 @@ pm.test("read", () => pm.expect(pm.response.json().items.find(n => n.id === pm.c
         tests=f"""{status(200)}
 {JSON_OK}
 pm.test("every type, account email locked", () => {{
-  pm.expect(body.channels).to.have.all.keys("ORDER_UPDATE", "RETURN_UPDATE", "LISTING_MODERATION", "ACCOUNT", "CHAT");
+  pm.expect(body.channels).to.have.all.keys("ORDER_UPDATE", "RETURN_UPDATE", "DISPUTE_UPDATE", "LISTING_MODERATION", "ACCOUNT", "CHAT");
   pm.expect(body.lockedEmail).to.eql(["ACCOUNT"]);
   pm.expect(body.channels.ACCOUNT).to.include("EMAIL");
   pm.expect(body.language).to.be.oneOf(["ro", "en"]);
@@ -1965,10 +2192,10 @@ pm.test("workshop photo with description and renditions", () => {{
 main = collection(
     "Wovely API",
     "End-to-end API scenario for the Wovely microservices (core :8081, products :8082, inventory :8083, "
-    "media :8084, search :8085, notifications :8086; Mailpit :8025).\n"
+    "media :8084, search :8085, notifications :8086, payments :8087; Mailpit :8025).\n"
     "Run the whole collection in order with an environment from postman/. Generated by "
     "scripts/postman/build_collection.py — edit that script, not this file.",
-    [auth, gateway, web, media, products, search, inventory, orders_buyer, orders_seller, admin, chat, reviews, returns, reports, notifications, account_emails, cleanup],
+    [auth, gateway, web, media, products, search, inventory, orders_buyer, orders_seller, payments, admin, chat, reviews, returns, disputes, reports, notifications, account_emails, cleanup],
     "6f1e0a52-3c1b-4d47-9a8e-0b7a1c2d3e01",
 )
 
@@ -2028,10 +2255,10 @@ seed["variable"] += [{"key": f"seedProduct{i}", "value": ""} for i in range(1, l
 ENVS = {
     "local": ("http://localhost:8081", "http://localhost:8082", "http://localhost:8083", "http://localhost:8090",
               "http://localhost:4200", "http://localhost:8084", "http://localhost:8085", "http://localhost:8086",
-              "http://localhost:8025"),
+              "http://localhost:8025", "http://localhost:8087"),
     "docker": ("http://wovely-backend:8081", "http://products:8082", "http://inventory:8083", "http://gateway:8090",
                "http://frontend:80", "http://media:8084", "http://search:8085", "http://notifications:8086",
-               "http://mailpit:8025"),
+               "http://mailpit:8025", "http://payments:8087"),
 }
 
 def env(name, urls):
@@ -2048,6 +2275,7 @@ def env(name, urls):
             {"key": "baseUrlSearch", "value": urls[6], "type": "default", "enabled": True},
             {"key": "baseUrlNotifications", "value": urls[7], "type": "default", "enabled": True},
             {"key": "baseUrlMailpit", "value": urls[8], "type": "default", "enabled": True},
+            {"key": "baseUrlPayments", "value": urls[9], "type": "default", "enabled": True},
         ],
         "_postman_variable_scope": "environment",
     }

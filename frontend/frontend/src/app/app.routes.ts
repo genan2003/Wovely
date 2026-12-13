@@ -18,6 +18,7 @@ export const routes: Routes = [
     },
     { path: 'admin', loadComponent: () => import('./components/admin/admin.component').then(m => m.AdminComponent), canActivate: [roleGuard('ROLE_ADMIN')] },
     { path: 'settings', loadComponent: () => import('./components/settings/settings.component').then(m => m.SettingsComponent), canActivate: [authGuard] },
+    { path: 'orders/:id/dispute', loadComponent: () => import('./components/dispute/dispute.component').then(m => m.DisputeComponent), canActivate: [authGuard] },
     { path: 'review-order/:id', loadComponent: () => import('./components/review-order/review-order.component').then(m => m.ReviewOrderComponent), canActivate: [authGuard] },
     { path: 'verify-email', loadComponent: () => import('./components/account/verify-email.component').then(m => m.VerifyEmailComponent) },
     { path: 'forgot-password', loadComponent: () => import('./components/account/forgot-password.component').then(m => m.ForgotPasswordComponent) },

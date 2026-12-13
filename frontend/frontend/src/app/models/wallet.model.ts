@@ -1,4 +1,4 @@
-export type WalletTransactionType = 'TOP_UP' | 'PAYMENT' | 'PAYOUT' | 'REFUND' | 'PAYOUT_REVERSAL';
+export type WalletTransactionType = 'TOP_UP' | 'PAYMENT' | 'PAYOUT' | 'REFUND' | 'PAYOUT_REVERSAL' | 'ADJUSTMENT';
 
 export interface WalletBalance {
   balanceCents: number;
@@ -23,4 +23,5 @@ export const TRANSACTION_LABELS: Record<WalletTransactionType, string> = {
   PAYOUT: 'Sale payout',
   REFUND: 'Refund',
   PAYOUT_REVERSAL: 'Payout returned to buyer',
+  ADJUSTMENT: 'Balance carried over',
 };

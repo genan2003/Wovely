@@ -21,6 +21,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 /**
  * Stock API for the other services (internal API key only, PLAN.md 4.2). Inventory is the single
@@ -35,7 +36,12 @@ public class InternalStockController {
             String co2EmissionScore, String shippingMethod, Boolean isHandmade) {
     }
 
-    public record QuantityRequest(@NotBlank String sellerId, @NotNull Integer quantity) {
+    /** @param operationId optional; names a reserve or release so that repeating the request changes nothing */
+    public record QuantityRequest(@NotBlank String sellerId, @NotNull Integer quantity,
+            @Size(min = 1, max = 200) String operationId) {
+    }
+
+    public record UndoRequest(@NotBlank String sellerId, @NotBlank @Size(max = 200) String operationId) {
     }
 
     private final StockLedger ledger;
@@ -58,12 +64,18 @@ public class InternalStockController {
 
     @PostMapping("/reserve")
     public Map<String, Object> reserve(@PathVariable String productId, @Valid @RequestBody QuantityRequest r) {
-        return view(ledger.reserve(productId, r.sellerId(), r.quantity()));
+        return view(ledger.reserve(productId, r.sellerId(), r.quantity(), r.operationId()));
     }
 
     @PostMapping("/release")
     public Map<String, Object> release(@PathVariable String productId, @Valid @RequestBody QuantityRequest r) {
-        return view(ledger.release(productId, r.sellerId(), r.quantity()));
+        return view(ledger.release(productId, r.sellerId(), r.quantity(), r.operationId()));
+    }
+
+    /** Takes a reservation back, whether or not it ever arrived (PLAN.md 8.4). */
+    @PostMapping("/undo")
+    public Map<String, Object> undo(@PathVariable String productId, @Valid @RequestBody UndoRequest r) {
+        return view(ledger.undo(productId, r.sellerId(), r.operationId()));
     }
 
     @PostMapping("/restock")

@@ -310,6 +310,15 @@ public class OrderDTO {
     /** Status timeline, oldest first (PLAN.md 7.1). */
     private List<OrderTimelineEntryDTO> timeline = List.of();
 
+    private DisputeSummary dispute;
+
+    public OrderDTO withDispute(DisputeSummary dispute) {
+        this.dispute = dispute;
+        return this;
+    }
+
+    public DisputeSummary getDispute() { return dispute; }
+
     public OrderDTO withTimeline(List<OrderTimelineEntryDTO> timeline) {
         this.timeline = timeline == null ? List.of() : List.copyOf(timeline);
         return this;

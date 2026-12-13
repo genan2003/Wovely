@@ -41,14 +41,17 @@ import com.wovely.wovely.support.TestTokens;
 /** PLAN.md 1.4 (ownership) and 1.5 (server-side pricing) for buyer order endpoints. */
 @WebMvcTest({ BuyerOrderController.class, DeliveryOptionController.class })
 @Import({ OrderService.class, AuditService.class, com.wovely.wovely.services.AddressService.class,
-        com.wovely.wovely.services.CheckoutMetrics.class, io.micrometer.core.instrument.simple.SimpleMeterRegistry.class })
+        com.wovely.wovely.services.CheckoutMetrics.class, io.micrometer.core.instrument.simple.SimpleMeterRegistry.class,
+        com.wovely.wovely.checkout.CheckoutSaga.class, com.wovely.wovely.checkout.InMemoryCheckoutStore.class })
 class BuyerOrderControllerTest extends SecuredWebMvcTest {
 
     @MockitoBean OrderRepository orderRepository;
+    @MockitoBean com.wovely.wovely.repository.ReturnRequestRepository returnRepository;
     @MockitoBean AuditLogRepository auditLogRepository;
     @MockitoBean CatalogClient catalogClient;
     @MockitoBean com.wovely.wovely.clients.InventoryClient inventoryClient;
-    @MockitoBean com.wovely.wovely.services.WalletService walletService;
+    @MockitoBean com.wovely.wovely.clients.PaymentsClient payments;
+    @MockitoBean com.wovely.wovely.services.OrderHoldService orderHolds;
     @MockitoBean EcoCarrierService ecoCarrierService;
 
     static final ProductSnapshot BASKET = new ProductSnapshot("p-1", "Basket", 1000L, TestTokens.SELLER_ID, "img", "APPROVED", 5);
@@ -58,11 +61,8 @@ class BuyerOrderControllerTest extends SecuredWebMvcTest {
     void stubs() {
         when(catalogClient.getProduct("p-1")).thenReturn(BASKET);
         when(catalogClient.getProduct("p-2")).thenReturn(MUG);
-        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> {
-            Order o = inv.getArgument(0);
-            if (o.getId() == null) o.setId("new-order");
-            return o;
-        });
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(orderRepository.insert(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 
     // ---------------------------------------------------------------- create (1.5)
@@ -89,8 +89,8 @@ class BuyerOrderControllerTest extends SecuredWebMvcTest {
             .andExpect(jsonPath("$.totalCents").value(3750)) // PLAN 7.5: exact cents next to the decimals
             .andExpect(jsonPath("$.deliveryFeeCents").value(1000))
             .andExpect(jsonPath("$.items[1].priceCents").value(750));
-        verify(inventoryClient).reserve(TestTokens.SELLER_ID, "p-1", 2);
-        verify(inventoryClient).reserve(TestTokens.SELLER_ID, "p-2", 1);
+        verify(inventoryClient).reserve(eq(TestTokens.SELLER_ID), eq("p-1"), eq(2), anyString());
+        verify(inventoryClient).reserve(eq(TestTokens.SELLER_ID), eq("p-2"), eq(1), anyString());
     }
 
     @Test
@@ -102,13 +102,14 @@ class BuyerOrderControllerTest extends SecuredWebMvcTest {
     @Test
     void insufficientStockIsConflictAndCompensatesEarlierLines() throws Exception {
         doThrow(ApiException.conflict("Insufficient stock for product p-2"))
-            .when(inventoryClient).reserve(TestTokens.SELLER_ID, "p-2", 1);
+            .when(inventoryClient).reserve(eq(TestTokens.SELLER_ID), eq("p-2"), eq(1), anyString());
         mvc.perform(post("/api/orders").header(AUTH, bearer(TestTokens.buyer()))
                 .contentType(MediaType.APPLICATION_JSON).content(TAMPERED))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.message").value("Insufficient stock for product p-2"));
-        verify(inventoryClient).release(TestTokens.SELLER_ID, "p-1", 2);
-        verify(orderRepository, never()).save(any());
+        verify(inventoryClient).undo(eq(TestTokens.SELLER_ID), eq("p-1"), anyString());
+        verify(orderRepository, never()).insert(any(Order.class));
+        org.mockito.Mockito.verifyNoInteractions(payments);
     }
 
     @Test
@@ -118,7 +119,7 @@ class BuyerOrderControllerTest extends SecuredWebMvcTest {
         mvc.perform(post("/api/orders").header(AUTH, bearer(TestTokens.buyer()))
                 .contentType(MediaType.APPLICATION_JSON).content(TAMPERED))
             .andExpect(status().isBadRequest());
-        verify(inventoryClient, never()).reserve(anyString(), anyString(), anyInt());
+        verify(inventoryClient, never()).reserve(anyString(), anyString(), anyInt(), anyString());
     }
 
     @Test
@@ -184,7 +185,7 @@ class BuyerOrderControllerTest extends SecuredWebMvcTest {
         mvc.perform(post("/api/orders/o-1/cancel").header(AUTH, bearer(TestTokens.otherBuyer()))
                 .contentType(MediaType.APPLICATION_JSON).content("{}"))
             .andExpect(status().isForbidden());
-        verify(inventoryClient, never()).release(anyString(), anyString(), anyInt());
+        verify(orderRepository, never()).save(any());
     }
 
     @Test
@@ -194,7 +195,10 @@ class BuyerOrderControllerTest extends SecuredWebMvcTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"changed my mind\"}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("CANCELLED"));
-        verify(inventoryClient).release(TestTokens.SELLER_ID, "p-1", 2);
+        ArgumentCaptor<Order> saved = ArgumentCaptor.forClass(Order.class);
+        verify(orderRepository).save(saved.capture());
+        assertThat(com.wovely.wovely.support.Instructions.stock(saved.getValue())).singleElement()
+            .satisfies(r -> assertThat(r.lines()).containsExactly(new com.wovely.common.events.StockReleaseRequested.Line("p-1", 2)));
     }
 
     @Test
@@ -225,7 +229,7 @@ class BuyerOrderControllerTest extends SecuredWebMvcTest {
         ArgumentCaptor<Order> saved = ArgumentCaptor.forClass(Order.class);
         verify(orderRepository).save(saved.capture());
         assertThat(saved.getValue().getCancellationReason()).isEqualTo("too slow");
-        verify(inventoryClient, never()).reserve(anyString(), eq("p-1"), anyInt());
+        org.mockito.Mockito.verifyNoInteractions(inventoryClient); // only the saved order says what to release
     }
 
     // ---------------------------------------------------------------- status timeline (PLAN 7.1)
@@ -314,7 +318,7 @@ class BuyerOrderControllerTest extends SecuredWebMvcTest {
         mvc.perform(post("/api/orders").header(AUTH, bearer(TestTokens.buyer())).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"deliveryOption\":\"BICYCLE\",\"addressId\":\"theirs\",\"items\":[{\"productId\":\"p-1\",\"quantity\":1}]}"))
             .andExpect(status().isNotFound());
-        verify(inventoryClient, never()).reserve(any(), any(), org.mockito.ArgumentMatchers.anyInt());
+        org.mockito.Mockito.verifyNoInteractions(inventoryClient, payments);
     }
 
     @Test
@@ -323,7 +327,7 @@ class BuyerOrderControllerTest extends SecuredWebMvcTest {
                 .contentType(MediaType.APPLICATION_JSON).content(ITEMS_ONLY))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("shipping address")));
-        verify(inventoryClient, never()).reserve(any(), any(), org.mockito.ArgumentMatchers.anyInt());
+        org.mockito.Mockito.verifyNoInteractions(inventoryClient, payments);
     }
 
     // ---------------------------------------------------------------- 3.7 wallet at checkout
@@ -336,8 +340,7 @@ class BuyerOrderControllerTest extends SecuredWebMvcTest {
         mvc.perform(post("/api/orders").header(AUTH, bearer(TestTokens.buyer())).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"deliveryOption\":\"TELEPORT\",\"items\":[{\"productId\":\"p-1\",\"quantity\":1}]}"))
             .andExpect(status().isBadRequest());
-        verify(inventoryClient, never()).reserve(any(), any(), anyInt());
-        verify(walletService, never()).chargeOrder(any(Order.class));
+        org.mockito.Mockito.verifyNoInteractions(inventoryClient, payments);
     }
 
     @Test
@@ -360,22 +363,24 @@ class BuyerOrderControllerTest extends SecuredWebMvcTest {
     }
 
     @Test
-    void checkoutChargesTheWallet() throws Exception {
+    void checkoutHoldsTheTotal() throws Exception {
         mvc.perform(post("/api/orders").header(AUTH, bearer(TestTokens.buyer()))
                 .contentType(MediaType.APPLICATION_JSON).content(TAMPERED))
             .andExpect(status().isCreated());
-        verify(walletService).chargeOrder(any(Order.class));
+        verify(payments).hold(anyString(), org.mockito.ArgumentMatchers.startsWith("ORD-"), eq(TestTokens.BUYER_ID),
+            eq(TestTokens.SELLER_ID), eq(3750L));
     }
 
     @Test
     void insufficientBalanceIs409RestocksAndLeavesNoOrder() throws Exception {
-        doThrow(ApiException.conflict("Insufficient wallet balance")).when(walletService).chargeOrder(any(Order.class));
+        doThrow(ApiException.conflict("Insufficient wallet balance")).when(payments)
+            .hold(any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyLong());
         mvc.perform(post("/api/orders").header(AUTH, bearer(TestTokens.buyer()))
                 .contentType(MediaType.APPLICATION_JSON).content(TAMPERED))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.message").value("Insufficient wallet balance"));
-        verify(inventoryClient).release(TestTokens.SELLER_ID, "p-1", 2);
-        verify(inventoryClient).release(TestTokens.SELLER_ID, "p-2", 1);
-        verify(orderRepository).delete(any(Order.class));
+        verify(inventoryClient).undo(eq(TestTokens.SELLER_ID), eq("p-1"), anyString());
+        verify(inventoryClient).undo(eq(TestTokens.SELLER_ID), eq("p-2"), anyString());
+        verify(orderRepository, never()).insert(any(Order.class));
     }
 }

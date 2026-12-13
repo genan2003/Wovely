@@ -2,7 +2,7 @@
 !include ../_theme.puml
 title Order lifecycle (OrderStatusPolicy)
 
-' Derived from: wovely services/OrderStatusPolicy, OrderService#transition / #applyIntervention
+' Derived from: wovely services/OrderStatusPolicy, OrderService#transition / #applyIntervention, OrderTimerService
 hide empty description
 
 [*] --> PENDING : checkout\n(stock deducted)
@@ -11,18 +11,20 @@ PENDING --> PROCESSING : seller
 CONFIRMED --> PROCESSING : seller
 PROCESSING --> SHIPPED : seller\n[tracking number set]
 SHIPPED --> DELIVERED : buyer confirms receipt\nor seller
-DELIVERED --> COMPLETED : buyer / seller
+DELIVERED --> COMPLETED : buyer (never the seller),\nor system when the 30-day return window\ncloses with no open return
 
-PENDING --> CANCELLED : buyer / seller\n<<restock>>
+PENDING --> CANCELLED : buyer / seller,\nor system after 48 h unconfirmed\n<<restock>>
 CONFIRMED --> CANCELLED : buyer / seller\n<<restock>>
 PROCESSING --> CANCELLED : seller\n<<restock>>
 
 DELIVERED --> REFUNDED : all items returned\n(system, via ReturnService)
-SHIPPED --> DISPUTED : admin MARK_DISPUTED
-DELIVERED --> DISPUTED : admin MARK_DISPUTED
-DISPUTED --> SHIPPED : admin RESOLVE_DISPUTE
-DISPUTED --> DELIVERED : admin RESOLVE_DISPUTE
-DISPUTED --> REFUNDED : admin FORCE_REFUND
+SHIPPED --> DISPUTED : buyer (parcel missing), admin
+DELIVERED --> DISPUTED : buyer, admin
+COMPLETED --> DISPUTED : buyer within 30 days, admin
+DISPUTED --> SHIPPED : withdrawn
+DISPUTED --> DELIVERED : withdrawn
+DISPUTED --> COMPLETED : seller paid, or split
+DISPUTED --> REFUNDED : seller or admin refunds
 
 state "Manual order" as MANUAL
 [*] --> MANUAL : seller, off-platform sale
@@ -51,7 +53,7 @@ note bottom of REFUNDED
   FORCE_REFUND, CANCEL_ORDER) — every intervention is audited.
   Restock happens only if the goods never shipped
   (from PENDING / CONFIRMED / PROCESSING).
-  Wallet escrow: checkout debits the buyer; COMPLETED pays the
+  Money (payments service): checkout holds it in escrow; COMPLETED pays the
   seller; CANCELLED / REFUNDED / returns refund the buyer
   (reversing the payout if the seller was already paid).
 end note

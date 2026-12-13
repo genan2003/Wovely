@@ -2,6 +2,7 @@ package com.wovely.media;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -212,6 +213,28 @@ class MediaFlowIT extends AbstractMediaIT {
             .andExpect(status().isNoContent());
         assertThat(media(id).getStatus()).isEqualTo(EMediaStatus.DELETED);
         assertThat(exists("media/" + id + ".jpg")).isFalse();
+    }
+
+    /** PLAN.md 9.2: evidence is not public, is attached only for its purpose, and its owner can't take it back. */
+    @Test
+    void disputePhotosArePrivateAndCannotBeDeletedWhileUsed() throws Exception {
+        byte[] photo = TestImages.jpeg(100, 100);
+        JsonNode ticket = ticket(TestTokens.buyer(), "DISPUTE", "image/jpeg", photo.length);
+        String id = ticket.get("id").asText();
+        put(ticket, "image/jpeg", photo);
+        String owner = TestTokens.bearer(TestTokens.buyer());
+        mvc.perform(post("/api/media/" + id + "/confirm").header("Authorization", owner)).andExpect(status().isOk());
+
+        mvc.perform(get("/api/media/" + id).header("Authorization", owner)).andExpect(status().isOk());
+        mvc.perform(get("/api/media/" + id).header("Authorization", TestTokens.bearer(TestTokens.seller()))).andExpect(status().isNotFound());
+        mvc.perform(get("/api/media/" + id)).andExpect(status().is4xxClientError());
+
+        String attach = "{\"ownerId\":\"" + TestTokens.BUYER_ID + "\",\"purpose\":\"%s\",\"ids\":[\"" + id + "\"],\"attachedTo\":\"%s\"}";
+        mvc.perform(post("/internal/media/attach").header("X-Internal-Api-Key", "test-internal-key")
+                .contentType(MediaType.APPLICATION_JSON).content(attach.formatted("REVIEW", "review:r-1"))).andExpect(status().isBadRequest());
+        mvc.perform(post("/internal/media/attach").header("X-Internal-Api-Key", "test-internal-key")
+                .contentType(MediaType.APPLICATION_JSON).content(attach.formatted("DISPUTE", "dispute:o-1"))).andExpect(status().isOk());
+        mvc.perform(delete("/api/media/" + id).header("Authorization", owner)).andExpect(status().isConflict());
     }
 
     @Test

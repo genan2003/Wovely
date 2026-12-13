@@ -1,6 +1,7 @@
 import { DecimalPipe } from '@angular/common';
 import { OrderTimelineComponent } from '../../shared/order-timeline/order-timeline.component';
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { Observable, map } from 'rxjs';
 
 import { FormsModule } from '@angular/forms';
@@ -13,12 +14,11 @@ type InterventionAction =
   | 'FORCE_REFUND'
   | 'CANCEL_ORDER'
   | 'UPDATE_TRACKING'
-  | 'MARK_DISPUTED'
-  | 'RESOLVE_DISPUTE';
+  | 'MARK_DISPUTED';
 
 @Component({
   selector: 'app-order-resolution',
-  imports: [DecimalPipe, FormsModule, OrderTimelineComponent],
+  imports: [DecimalPipe, FormsModule, RouterLink, OrderTimelineComponent],
   templateUrl: './order-resolution.component.html',
   styleUrls: ['./order-resolution.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,

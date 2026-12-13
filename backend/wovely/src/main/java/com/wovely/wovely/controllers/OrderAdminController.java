@@ -31,6 +31,9 @@ public class OrderAdminController {
     OrderService orderService;
 
     @Autowired
+    com.wovely.wovely.services.DisputeService disputeService;
+
+    @Autowired
     AuditLogRepository auditLogRepository;
 
     @GetMapping("/audit")
@@ -98,6 +101,14 @@ public class OrderAdminController {
     public ResponseEntity<OrderDTO> applyIntervention(
             @PathVariable("id") String id,
             @RequestBody OrderInterventionRequest request) {
+        if ("MARK_DISPUTED".equals(request.getAction())) { // shortcuts into DisputeService (PLAN.md 9.2)
+            disputeService.openAsAdmin(id, request.getReason());
+            return ResponseEntity.ok(orderService.getOrderById(id));
+        }
+        if ("RESOLVE_DISPUTE".equals(request.getAction())) {
+            disputeService.withdraw(id);
+            return ResponseEntity.ok(orderService.getOrderById(id));
+        }
         OrderDTO order = orderService.applyIntervention(id, request);
         if (order != null) {
             return new ResponseEntity<>(order, HttpStatus.OK);

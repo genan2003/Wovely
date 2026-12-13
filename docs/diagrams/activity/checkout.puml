@@ -4,7 +4,7 @@ title Checkout
 
 ' Derived from: frontend cart.component.ts (checkout, placeOrders), services/cart.service.ts (pruneUnavailable);
 ' services/delivery-option.service.ts; wovely services/OrderService#createOrder, AddressService#resolveForCheckout,
-' WalletService#chargeOrder, models/EDeliveryOption, controllers/DeliveryOptionController
+' checkout/CheckoutSaga, models/EDeliveryOption, controllers/DeliveryOptionController
 |Buyer|
 start
 :Open cart and choose a seller's items;
@@ -47,26 +47,29 @@ repeat
   endif
 repeat while (More items?) is (yes) not (no)
 :Build order from server prices;\ntotal = items + delivery fee (server price list), status PENDING;
+:Store the checkout (RESERVING);
 |Inventory service|
 repeat
-  :Reserve stock atomically;
+  :Reserve stock atomically, under the checkout's operation id;
   if (Enough stock?) then (no)
     |Core service|
-    :Release lines already reserved;
+    :Undo the reservations;
     :409 Insufficient stock;
     stop
   else (yes)
   endif
-repeat while (More items?) is (yes) not (no)
-|Core service|
-:Save order;
-:Charge wallet (guarded $inc);
+repeat while (More products?) is (yes) not (no)
+|Payments service|
+:Hold the total in escrow;
 if (Enough balance?) then (no)
-  :Delete order and release stock;
-  :Payment error;
+  |Core service|
+  :Void the hold, undo the reservations;
+  :409 Insufficient wallet balance;
   stop
 else (yes)
 endif
+|Core service|
+:Store the paid order;
 :Return order;
 |SPA|
 :Remove seller's items from cart;

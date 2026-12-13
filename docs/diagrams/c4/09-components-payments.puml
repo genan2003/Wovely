@@ -1,0 +1,35 @@
+@startuml 09-components-payments
+!include <C4/C4_Component>
+title Payments service — components (C4 level 3)
+
+' Derived from: backend/payments controllers/, services/, repository/, exception/; ADR 0010.
+LAYOUT_WITH_LEGEND()
+
+Person(admin, "Admin", "Checks the books")
+Container(core, "Core service", "Spring Boot", "Checkout saga, order edits, one-off import")
+Container(rabbit, "RabbitMQ", "wovely.core", "payments.settlement-requested (+ DLQ)")
+ContainerDb(postgres, "PostgreSQL 18", "payments", "Triggers keep entries balanced and append-only")
+
+Container_Boundary(svc, "Payments service :8087") {
+  Component(wallet, "WalletController", "REST /api/wallet", "Own balance, transactions, demo top-up with Idempotency-Key")
+  Component(internal, "InternalPaymentController", "REST /internal/payments", "Hold, change, void an order's money; seed credit")
+  Component(adminApi, "LedgerAdminController", "REST /api/admin/payments", "Trial balance")
+  Component(ledger, "LedgerService", "Service, @Transactional", "Top-up, hold, release, refund, void; one run per operation key")
+  Component(settle, "SettlementListener", "@RabbitListener", "Refunds and payouts; waits while PostgreSQL is away; DLQ")
+  Component(importer, "ImportController, ImportService", "REST /internal/payments/import", "Takes over the old wallets, then opens the ledger")
+  Component(store, "LedgerStore", "JdbcClient", "SQL and lock order")
+  Component(errors, "DatabaseUnavailableHandler", "@RestControllerAdvice", "Database down or lock timeout → 503 + Retry-After")
+}
+
+Rel(rabbit, settle, "SettlementRequested", "AMQP")
+Rel(settle, ledger, "Uses")
+Rel(core, importer, "Old wallets, once", "REST, API key")
+Rel(importer, store, "Uses")
+Rel(core, internal, "Calls", "REST, API key")
+Rel(admin, adminApi, "GET trial-balance", "admin JWT")
+Rel(wallet, ledger, "Uses")
+Rel(internal, ledger, "Uses")
+Rel(adminApi, ledger, "Uses")
+Rel(ledger, store, "Uses")
+Rel(store, postgres, "JDBC")
+@enduml

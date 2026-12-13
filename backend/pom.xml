@@ -16,6 +16,7 @@
 		<module>media</module>
 		<module>search</module>
 		<module>notifications</module>
+		<module>payments</module>
 		<module>gateway</module>
 	</modules>
 </project>

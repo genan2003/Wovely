@@ -1,0 +1,54 @@
+@startuml order-timers
+!include ../_theme.puml
+title Order timers: cancel unconfirmed, complete delivered (PLAN.md 10.3, ADR 0016)
+
+' Derived from: wovely services/OrderTimerService, repository/OrderTimerStore, config/TimersConfig (ShedLock),
+' services/OrderService#applyTimer / #transition, services/SettlementInstructions; notifications NotificationRouter
+autonumber
+box "core service :8081 (any replica)" #FAF6EF
+  participant "OrderTimerService\n@Scheduled every 5 min" as Timer
+  participant "OrderTimerStore" as Store
+  participant "OrderService" as Svc
+end box
+database "MongoDB" as DB
+participant "inventory :8083,\npayments :8087" as Inv
+participant "notifications :8086" as Notif
+
+Timer -> DB : @SchedulerLock: take shedLock {orders.…}
+alt another replica holds the lock
+  DB --> Timer : not acquired — skip this run
+else acquired
+  alt cancelUnconfirmed
+    Timer -> Store : findDue(PENDING, now − 48 h)
+  else completeDelivered
+    Timer -> Store : findDue(DELIVERED, now − 30 days)
+  end
+  Store --> Timer : ids (undisputed)
+  loop each order
+    Timer -> Store : stillDue(id) — the order as it is now
+    opt completeDelivered
+      Timer -> Store : hasOpenReturn(id) — if so, skip
+    end
+    alt changed meanwhile, or a return is open
+      Timer -> Timer : skip
+    else still due
+      Timer -> Svc ++ : applyTimer(order, to, reason)
+      Svc -> Svc : transition(…, Actor.SYSTEM)
+      alt to = CANCELLED
+        Svc -> Svc : outbox: restock, refund the buyer
+      else to = COMPLETED
+        Svc -> Svc : outbox: pay the seller
+      end
+      Svc -> DB : save status, timeline and outbox in one write,\nonly if nobody changed the order meanwhile (version);\naudit ORDER_AUTO_*
+      Svc --> Timer -- :
+      note over Timer, Svc : On an error nothing was saved, so nothing happened:\nthe order is still due and the next run tries again
+    end
+  end
+  Timer -> DB : release the lock
+end
+
+== Asynchronously ==
+DB -> Inv : StockReleaseRequested, SettlementRequested (outbox → RabbitMQ), applied once
+DB -> Notif : OrderStatusChanged (outbox → RabbitMQ)
+Notif -> Notif : order.expired.buyer + order.expired.seller,\nor order.autocompleted.seller
+@enduml

@@ -5,7 +5,7 @@ import { vi } from 'vitest';
 import { SellerOrdersComponent } from './seller-orders.component';
 import { AuthService } from '../../services/auth.service';
 import { provideTestDefaults } from '../../../testing/test-providers';
-import { anAuthUser, anOrder } from '../../../testing/fixtures';
+import { aDisputeSummary, anAuthUser, anOrder } from '../../../testing/fixtures';
 import { Order, OrderStatus } from '../../models/order.model';
 import { DialogService } from '../../services/dialog.service';
 
@@ -108,5 +108,19 @@ describe('SellerOrdersComponent', () => {
     expect(hasCancel(rows[0])).toBe(true);
     expect(hasCancel(rows[1])).toBe(true);
     expect(hasCancel(rows[2])).toBe(false);
+  });
+
+  it('shows the answer deadline and can narrow the list to disputed orders', () => {
+    const fixture = setup([
+      order({ id: 'a' }),
+      order({ id: 'b', orderNumber: 'ORD-D', status: OrderStatus.DISPUTED, dispute: aDisputeSummary({ state: 'OPEN', respondBy: '2026-12-17T12:20:00Z' }) }),
+    ]);
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('app-dispute-link a')?.textContent).toContain('Answer by 17 Dec');
+    Array.from(root.querySelectorAll('button')).find((b) => b.textContent?.includes('Show disputed orders (1)'))!.click();
+    fixture.detectChanges();
+    const rows = root.querySelectorAll('tbody tr');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain('ORD-D');
   });
 });

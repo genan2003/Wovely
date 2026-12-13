@@ -416,6 +416,7 @@ a:hover { color: var(--wv-primary-hover); }
 
 /* Tabs shared by cart, seller and admin screens */
 .wv-tabs {
+  position: relative; /* keeps visually-hidden text in a tab inside the scroller */
   display: flex;
   gap: var(--wv-space-1);
   overflow-x: auto;

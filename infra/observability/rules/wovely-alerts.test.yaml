@@ -51,3 +51,62 @@ tests:
             exp_annotations:
               summary: "wovely answers more than 1 % of requests with 5xx"
               description: "2% of wovely's requests failed with a server error over the last 5 minutes."
+
+  # Checkouts recovery can't bring to an end (PLAN.md 8.4): fires after a minute, not for a single scrape.
+  - interval: 15s
+    input_series:
+      - series: 'wovely_checkout_stuck{service_name="wovely"}'
+        values: '0 2x20'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: CheckoutStuck
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: CheckoutStuck
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "2 checkout(s) unfinished for more than 10 minutes"
+              description: "CheckoutRecoveryJob should have finished or undone them. Buyers may have money held and stock reserved: are payments and inventory up? See the checkouts collection and core's log."
+
+  # The books: any problem fires at once; an unknown state (NaN) doesn't count as a problem by itself.
+  - interval: 15s
+    input_series:
+      - series: 'wovely_ledger_imbalance{service_name="payments"}'
+        values: 'NaN 0 0 0 3x10'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: LedgerUnbalanced
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: LedgerUnbalanced
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "The payments ledger doesn't add up (3 problem(s))"
+              description: "GET /api/admin/payments/trial-balance names the accounts and orders. Entries can't be edited: find the cause before posting a correction."
+
+  # Refund, payout and restock messages that were given up on; other dead letters are only on the dashboard.
+  - interval: 15s
+    input_series:
+      - series: 'rabbitmq_detailed_queue_messages{queue="payments.settlement-requested.dlq"}'
+        values: '0x4 1x20'
+      - series: 'rabbitmq_detailed_queue_messages{queue="inventory.stock-release-requested.dlq"}'
+        values: '0x30'
+      - series: 'rabbitmq_detailed_queue_messages{queue="notifications.message-sent.dlq"}'
+        values: '5x30'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: OrderInstructionDeadLettered
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: OrderInstructionDeadLettered
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              queue: payments.settlement-requested.dlq
+            exp_annotations:
+              summary: "1 order instruction(s) in payments.settlement-requested.dlq"
+              description: "A refund, payout or restock could not be applied and won't be retried. Fix the cause, then move the messages back to their queue: each is applied at most once."

@@ -144,4 +144,153 @@ class StockLedgerIT extends AbstractMongoIT {
         assertThat(raw(legacy)).containsEntry("priceCents", 4250L).doesNotContainKey("price");
         assertThat(priceBackfill.backfill()).isZero();
     }
+
+    // ---------------------------------------------------------------- PLAN.md 8.4 repeats and undo
+
+    private int stock() {
+        return ledger.find(product, seller).orElseThrow().getStockQuantity();
+    }
+
+    @Test
+    void aRepeatedReservationTakesStockOnce() {
+        init(5);
+        InventoryItem first = ledger.reserve(product, seller, 2, "checkout:o-1:0");
+        InventoryItem again = ledger.reserve(product, seller, 2, "checkout:o-1:0");
+        assertThat(again.getStockQuantity()).isEqualTo(3);
+        assertThat(again.getVersion()).as("nothing to publish").isEqualTo(first.getVersion());
+        assertThat(ledger.reserve(product, seller, 2, "checkout:o-2:0").getStockQuantity()).as("another order").isEqualTo(1);
+    }
+
+    /** The answer to the first request got lost and meanwhile the last unit is gone: still the same answer. */
+    @Test
+    void aRepeatIsAnsweredEvenWhenNothingIsLeft() {
+        init(2);
+        ledger.reserve(product, seller, 2, "checkout:o-1:0");
+        assertThat(ledger.reserve(product, seller, 2, "checkout:o-1:0").getStockQuantity()).isZero();
+        ledger.deactivate(product, seller);
+        assertThat(ledger.reserve(product, seller, 2, "checkout:o-1:0").getStockQuantity()).isZero();
+    }
+
+    @Test
+    void aRefusedReservationCanBeTriedAgain() {
+        init(1);
+        assertThatThrownBy(() -> ledger.reserve(product, seller, 2, "checkout:o-1:0")).hasMessageContaining("Insufficient");
+        ledger.restock(product, seller, 5);
+        assertThat(ledger.reserve(product, seller, 2, "checkout:o-1:0").getStockQuantity()).isEqualTo(4);
+    }
+
+    @Test
+    void anOperationIdReusedForSomethingElseIsRefused() {
+        init(9);
+        ledger.reserve(product, seller, 2, "op-1");
+        assertThatThrownBy(() -> ledger.reserve(product, seller, 3, "op-1")).extracting("status").hasToString("409 CONFLICT");
+        assertThatThrownBy(() -> ledger.release(product, seller, 2, "op-1")).extracting("status").hasToString("409 CONFLICT");
+        ledger.release(product, seller, 1, "op-2");
+        assertThatThrownBy(() -> ledger.reserve(product, seller, 1, "op-2")).extracting("status").hasToString("409 CONFLICT");
+        assertThatThrownBy(() -> ledger.undo(product, seller, "op-2")).extracting("status").hasToString("409 CONFLICT");
+        assertThat(stock()).isEqualTo(8);
+    }
+
+    @Test
+    void aRepeatedReleaseGivesStockBackOnce() {
+        init(5);
+        ledger.release(product, seller, 2, "cancel:o-1:0");
+        assertThat(ledger.release(product, seller, 2, "cancel:o-1:0").getStockQuantity()).isEqualTo(7);
+        assertThatThrownBy(() -> ledger.release("nope", seller, 2, "cancel:o-1:0")).extracting("status").hasToString("404 NOT_FOUND");
+    }
+
+    @Test
+    void undoReturnsExactlyWhatWasReservedOnce() {
+        init(5);
+        ledger.reserve(product, seller, 3, "checkout:o-1:0");
+        InventoryItem undone = ledger.undo(product, seller, "checkout:o-1:0");
+        assertThat(undone.getStockQuantity()).isEqualTo(5);
+        assertThat(undone.getVersion()).as("published like any change").isEqualTo(3);
+        assertThat(undone.getOutboxPending()).isTrue();
+        assertThat(ledger.undo(product, seller, "checkout:o-1:0").getStockQuantity()).isEqualTo(5);
+    }
+
+    /** Core gave up on a slow reservation and undid it; then the reservation arrives. */
+    @Test
+    void aReservationThatArrivesAfterItsUndoIsRefused() {
+        init(5);
+        InventoryItem before = ledger.find(product, seller).orElseThrow();
+        assertThat(ledger.undo(product, seller, "checkout:o-1:0").getVersion()).as("stock didn't change").isEqualTo(before.getVersion());
+        assertThatThrownBy(() -> ledger.reserve(product, seller, 2, "checkout:o-1:0"))
+            .hasMessageContaining("undone").extracting("status").hasToString("409 CONFLICT");
+        assertThat(stock()).isEqualTo(5);
+    }
+
+    @Test
+    void undoWorksOnArchivedItemsAndUnknownOnesAre404() {
+        init(5);
+        ledger.reserve(product, seller, 3, "checkout:o-1:0");
+        ledger.deactivate(product, seller);
+        assertThat(ledger.undo(product, seller, "checkout:o-1:0").getStockQuantity()).isEqualTo(5);
+        assertThatThrownBy(() -> ledger.undo("nope", seller, "op")).extracting("status").hasToString("404 NOT_FOUND");
+        assertThatThrownBy(() -> ledger.undo(product, "other-seller", "op")).extracting("status").hasToString("404 NOT_FOUND");
+    }
+
+    private void atOnce(int n, Runnable call) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(n);
+        CountDownLatch go = new CountDownLatch(1);
+        java.util.List<java.util.concurrent.Future<?>> all = new java.util.ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            all.add(pool.submit(() -> {
+                go.await();
+                call.run();
+                return null;
+            }));
+        }
+        go.countDown();
+        for (var f : all) {
+            f.get(30, TimeUnit.SECONDS);
+        }
+        pool.shutdown();
+    }
+
+    @Test
+    void thirtyIdenticalRequestsAtOnceCountOnce() throws Exception {
+        init(10);
+        atOnce(30, () -> ledger.reserve(product, seller, 4, "checkout:o-1:0")); // every sender gets an answer
+        assertThat(stock()).isEqualTo(6);
+        atOnce(30, () -> ledger.undo(product, seller, "checkout:o-1:0"));
+        assertThat(stock()).isEqualTo(10);
+        atOnce(30, () -> ledger.release(product, seller, 1, "cancel:o-9:0"));
+        assertThat(stock()).isEqualTo(11);
+    }
+
+    @Test
+    void reserveAndUndoAtOnceNeverKeepTheStock() throws Exception {
+        init(50);
+        for (int i = 0; i < 20; i++) {
+            String op = "race:" + i;
+            AtomicInteger turn = new AtomicInteger();
+            atOnce(2, () -> {
+                if (turn.getAndIncrement() == 0) {
+                    try {
+                        ledger.reserve(product, seller, 2, op);
+                    } catch (ApiException undoneFirst) {
+                        assertThat(undoneFirst).hasMessageContaining("undone");
+                    }
+                } else {
+                    ledger.undo(product, seller, op);
+                }
+            });
+        }
+        assertThat(stock()).isEqualTo(50);
+    }
+
+    @Test
+    void onlyTheLast500OperationsAreRemembered() {
+        init(2000);
+        for (int i = 0; i < 510; i++) {
+            ledger.reserve(product, seller, 1, "op:" + i);
+        }
+        var ops = raw(product).getList("recentOps", org.bson.Document.class);
+        assertThat(ops).hasSize(500);
+        assertThat(ops.get(499).getString("op")).isEqualTo("op:509");
+        ledger.reserve(product, seller, 1); // without an id, as before: nothing to remember
+        assertThat(raw(product).getList("recentOps", org.bson.Document.class)).hasSize(500);
+    }
 }

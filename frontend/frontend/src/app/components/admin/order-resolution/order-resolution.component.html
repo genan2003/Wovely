@@ -276,12 +276,10 @@
               }
               @if (!selectedOrder()!.isDisputed) {
                 <button class="btn btn-action btn-warning" (click)="openInterventionModal('MARK_DISPUTED')">
-                  Mark as Disputed
+                  Put on hold
                 </button>
               } @else {
-                <button class="btn btn-action btn-success" (click)="openInterventionModal('RESOLVE_DISPUTE')">
-                  Resolve Dispute
-                </button>
+                <a class="btn btn-action btn-success" [routerLink]="['/orders', selectedOrder()!.id, 'dispute']">Open the dispute</a>
               }
               <button class="btn btn-action btn-secondary" (click)="regenerateLabel()">
                 Regenerate Shipping Label
@@ -304,8 +302,7 @@
               @case ('FORCE_REFUND') { Force Refund }
               @case ('CANCEL_ORDER') { Cancel Order }
               @case ('UPDATE_TRACKING') { Update Tracking }
-              @case ('MARK_DISPUTED') { Mark as Disputed }
-              @case ('RESOLVE_DISPUTE') { Resolve Dispute }
+              @case ('MARK_DISPUTED') { Put on hold }
             }
           </h2>
           <button class="close-btn" (click)="closeInterventionModal()">&times;</button>

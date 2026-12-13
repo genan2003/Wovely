@@ -61,4 +61,11 @@ describe('WalletPanelComponent', () => {
     f.detectChanges();
     expect(f.componentInstance.error()).toBe('amount can have at most 2 decimals');
   });
+
+  it('does not claim a top-up failed when no answer arrived (PLAN.md 10.4)', () => {
+    const f = setup();
+    f.componentInstance.topUp(10);
+    http.expectOne((r) => r.url.endsWith('/api/wallet/top-up')).error(new ProgressEvent('error'));
+    expect(f.componentInstance.error()).toContain('you won’t be credited twice');
+  });
 });

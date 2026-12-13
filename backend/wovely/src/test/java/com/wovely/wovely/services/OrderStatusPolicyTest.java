@@ -21,6 +21,7 @@ class OrderStatusPolicyTest {
         "SHIPPED,    DELIVERED,  BUYER,  true",
         "SHIPPED,    DELIVERED,  SELLER, true",
         "DELIVERED,  COMPLETED,  BUYER,  true",
+        "DELIVERED,  COMPLETED,  SELLER, false", // would release the escrow to themselves
         // cancellation
         "PENDING,    CANCELLED,  BUYER,  true",
         "CONFIRMED,  CANCELLED,  BUYER,  true",
@@ -40,6 +41,10 @@ class OrderStatusPolicyTest {
         "CANCELLED,  PENDING,    ADMIN,  false",
         "REFUNDED,   DELIVERED,  ADMIN,  false",
         "CANCELLED,  PENDING,    BUYER,  false",
+        // timers (PLAN.md 10.3)
+        "PENDING,    CANCELLED,  SYSTEM, true",
+        "DELIVERED,  COMPLETED,  SYSTEM, true",
+        "CANCELLED,  COMPLETED,  SYSTEM, false",
         // no-op is not a transition
         "PENDING,    PENDING,    SELLER, false",
     })

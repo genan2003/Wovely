@@ -1,0 +1,726 @@
+{
+    "components": {
+        "schemas": {
+            "CheckRequest": {
+                "properties": {
+                    "orders": {
+                        "items": {
+                            "$ref": "#/components/schemas/ExpectedOrder"
+                        },
+                        "maxItems": 1000,
+                        "minItems": 0,
+                        "type": "array"
+                    },
+                    "wallets": {
+                        "items": {
+                            "$ref": "#/components/schemas/ExpectedWallet"
+                        },
+                        "maxItems": 1000,
+                        "minItems": 0,
+                        "type": "array"
+                    }
+                },
+                "required": [
+                    "orders",
+                    "wallets"
+                ],
+                "type": "object"
+            },
+            "CheckResult": {
+                "properties": {
+                    "adjustedWallets": {
+                        "items": {
+                            "$ref": "#/components/schemas/Difference"
+                        },
+                        "type": "array"
+                    },
+                    "mismatchedOrders": {
+                        "items": {
+                            "$ref": "#/components/schemas/Difference"
+                        },
+                        "type": "array"
+                    }
+                },
+                "type": "object"
+            },
+            "Difference": {
+                "properties": {
+                    "actualCents": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "expectedCents": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "id": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "ExpectedOrder": {
+                "properties": {
+                    "heldCents": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "orderId": {
+                        "minLength": 1,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "orderId"
+                ],
+                "type": "object"
+            },
+            "ExpectedWallet": {
+                "properties": {
+                    "balanceCents": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "userId": {
+                        "minLength": 1,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "userId"
+                ],
+                "type": "object"
+            },
+            "HoldAmountRequest": {
+                "properties": {
+                    "amountCents": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "operationId": {
+                        "maxLength": 64,
+                        "minLength": 0,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "amountCents",
+                    "operationId"
+                ],
+                "type": "object"
+            },
+            "HoldRequest": {
+                "properties": {
+                    "amountCents": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "buyerId": {
+                        "maxLength": 64,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "orderNumber": {
+                        "maxLength": 64,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "sellerId": {
+                        "maxLength": 64,
+                        "minLength": 0,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "amountCents",
+                    "buyerId",
+                    "orderNumber",
+                    "sellerId"
+                ],
+                "type": "object"
+            },
+            "OldTransaction": {
+                "properties": {
+                    "amountCents": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "buyerId": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "orderId": {
+                        "type": "string"
+                    },
+                    "orderNumber": {
+                        "type": "string"
+                    },
+                    "sellerId": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "userId": {
+                        "minLength": 1,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "createdAt",
+                    "id",
+                    "type",
+                    "userId"
+                ],
+                "type": "object"
+            },
+            "OrderPayment": {
+                "properties": {
+                    "buyerId": {
+                        "type": "string"
+                    },
+                    "orderId": {
+                        "type": "string"
+                    },
+                    "orderNumber": {
+                        "type": "string"
+                    },
+                    "paidCents": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "refundedCents": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "releasedCents": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "sellerId": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "TopUpRequest": {
+                "properties": {
+                    "amountCents": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "operationKey": {
+                        "maxLength": 200,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "userId": {
+                        "maxLength": 64,
+                        "minLength": 0,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "amountCents",
+                    "operationKey",
+                    "userId"
+                ],
+                "type": "object"
+            },
+            "TrialBalance": {
+                "properties": {
+                    "balanced": {
+                        "type": "boolean"
+                    },
+                    "mismatchedAccounts": {
+                        "items": {
+                            "format": "int64",
+                            "type": "integer"
+                        },
+                        "type": "array"
+                    },
+                    "mismatchedOrders": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "sumCents": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "totals": {
+                        "additionalProperties": {
+                            "format": "int64",
+                            "type": "integer"
+                        },
+                        "type": "object"
+                    }
+                },
+                "type": "object"
+            },
+            "WalletLine": {
+                "properties": {
+                    "amountCents": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "balanceAfterCents": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "createdAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "orderId": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "enum": [
+                            "TOP_UP",
+                            "PAYMENT",
+                            "PAYOUT",
+                            "REFUND",
+                            "PAYOUT_REVERSAL",
+                            "ADJUSTMENT"
+                        ],
+                        "type": "string"
+                    },
+                    "userId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            }
+        },
+        "securitySchemes": {
+            "bearerJwt": {
+                "bearerFormat": "JWT",
+                "description": "Access token from POST /api/auth/signin (15 min)",
+                "scheme": "bearer",
+                "type": "http"
+            },
+            "internalApiKey": {
+                "description": "Service-to-service calls on /internal/** only",
+                "in": "header",
+                "name": "X-Internal-Api-Key",
+                "type": "apiKey"
+            }
+        }
+    },
+    "info": {
+        "description": "Handmade-goods marketplace. Errors use {status, error, message, path, timestamp}; /internal/** endpoints are service-to-service only and are not reachable through the gateway.",
+        "title": "Wovely \u2013 payments API",
+        "version": "v1"
+    },
+    "openapi": "3.1.0",
+    "paths": {
+        "/api/admin/payments/trial-balance": {
+            "get": {
+                "operationId": "trialBalance",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/TrialBalance"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "ledger-admin-controller"
+                ]
+            }
+        },
+        "/api/wallet": {
+            "get": {
+                "operationId": "balance",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "additionalProperties": {},
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "wallet-controller"
+                ]
+            }
+        },
+        "/api/wallet/top-up": {
+            "post": {
+                "operationId": "topUp_1",
+                "parameters": [
+                    {
+                        "description": "Makes the request safe to repeat: the same key and amount are credited once",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TopUpRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "additionalProperties": {},
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "wallet-controller"
+                ]
+            }
+        },
+        "/api/wallet/transactions": {
+            "get": {
+                "operationId": "transactions_1",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "limit",
+                        "required": false,
+                        "schema": {
+                            "default": 20,
+                            "format": "int32",
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/WalletLine"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "wallet-controller"
+                ]
+            }
+        },
+        "/internal/payments/import/check": {
+            "post": {
+                "operationId": "check",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CheckRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CheckResult"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "import-controller"
+                ]
+            }
+        },
+        "/internal/payments/import/finish": {
+            "post": {
+                "operationId": "finish",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "additionalProperties": {
+                                        "type": "boolean"
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "import-controller"
+                ]
+            }
+        },
+        "/internal/payments/import/start": {
+            "post": {
+                "operationId": "start",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "additionalProperties": {
+                                        "type": "boolean"
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "import-controller"
+                ]
+            }
+        },
+        "/internal/payments/import/transactions": {
+            "post": {
+                "operationId": "transactions",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "items": {
+                                    "$ref": "#/components/schemas/OldTransaction"
+                                },
+                                "type": "array"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "additionalProperties": {
+                                        "format": "int32",
+                                        "type": "integer"
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "import-controller"
+                ]
+            }
+        },
+        "/internal/payments/orders/{orderId}/hold": {
+            "put": {
+                "operationId": "hold",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "orderId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/HoldRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/OrderPayment"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "internal-payment-controller"
+                ]
+            }
+        },
+        "/internal/payments/orders/{orderId}/hold-amount": {
+            "put": {
+                "operationId": "changeHold",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "orderId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/HoldAmountRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/OrderPayment"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "internal-payment-controller"
+                ]
+            }
+        },
+        "/internal/payments/orders/{orderId}/void": {
+            "post": {
+                "operationId": "voidHold",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "orderId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/OrderPayment"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "internal-payment-controller"
+                ]
+            }
+        },
+        "/internal/payments/top-ups": {
+            "post": {
+                "operationId": "topUp",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TopUpRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "additionalProperties": {
+                                        "format": "int64",
+                                        "type": "integer"
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "internal-payment-controller"
+                ]
+            }
+        }
+    },
+    "security": [
+        {
+            "bearerJwt": []
+        }
+    ],
+    "servers": [
+        {
+            "description": "Gateway (browser entry point)",
+            "url": "http://localhost:8090"
+        }
+    ]
+}

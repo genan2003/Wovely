@@ -7,7 +7,8 @@
   <nav class="wv-tabs" aria-label="Moderation sections">
     @for (tab of tabs; track tab.id) {
       <button type="button" class="wv-tab" [attr.aria-current]="activeTab() === tab.id ? 'page' : null" (click)="switchTab(tab.id)">
-        {{ tab.label }}
+        {{ tab.label }}{{ tab.id === 'disputes' && disputesWaiting() ? ' (' + disputesWaiting() + ')' : '' }}
+        @if (tab.id === 'disputes' && disputesWaiting()) { <span class="visually-hidden">waiting for a decision</span> }
       </button>
     }
   </nav>
@@ -92,6 +93,8 @@
     <app-order-resolution></app-order-resolution>
   } @else if (activeTab() === 'returns') {
     <app-admin-returns></app-admin-returns>
+  } @else if (activeTab() === 'disputes') {
+    <app-admin-disputes (waiting)="disputesWaiting.set($event)" />
   } @else if (activeTab() === 'flags') {
     <app-flagged-content></app-flagged-content>
   } @else if (activeTab() === 'audit') {

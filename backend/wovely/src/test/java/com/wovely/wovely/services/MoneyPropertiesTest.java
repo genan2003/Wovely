@@ -3,7 +3,6 @@ package com.wovely.wovely.services;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -61,7 +60,8 @@ class MoneyPropertiesTest {
     @Mock AuditService auditService;
     @Mock EcoCarrierService ecoCarrierService;
     @Mock AddressService addressService;
-    @Mock WalletService walletService;
+    @Mock com.wovely.wovely.clients.PaymentsClient payments;
+    @Mock OrderHoldService orderHolds;
     @Mock UserRepository userRepository;
     @org.mockito.Spy CheckoutMetrics checkoutMetrics =
             new CheckoutMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
@@ -107,7 +107,9 @@ class MoneyPropertiesTest {
         }
         when(addressService.resolveForCheckout(anyString(), any(), any())).thenReturn("Str. Test 1");
         when(userRepository.findById("seller-1")).thenReturn(Optional.of(new User()));
-        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(orderRepository.insert(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+        service.checkoutSaga = new com.wovely.wovely.checkout.CheckoutSaga(new com.wovely.wovely.checkout.InMemoryCheckoutStore(),
+                inventoryClient, payments, orderRepository);
         CreateOrderRequest request = new CreateOrderRequest();
         request.setItems(lines);
         request.setDeliveryOption(cart.delivery());
@@ -120,7 +122,7 @@ class MoneyPropertiesTest {
         assertThat(dto.getTotalCents()).isEqualTo(expected);
         assertThat(dto.getTotalAmount()).isEqualTo(BigDecimal.valueOf(expected, 2)); // same amount, scale 2
         assertThat(dto.getTotalAmount().scale()).isEqualTo(2);
-        verify(walletService).chargeOrder(argThat(o -> o.getTotalCents() == expected));
+        verify(payments).hold(anyString(), anyString(), anyString(), anyString(), org.mockito.ArgumentMatchers.eq(expected));
     }
 
     @ParameterizedTest(name = "cart #{0}")

@@ -102,6 +102,33 @@ channels:
         exchange: { name: wovely.products, type: topic, durable: true, autoDelete: false }
     messages:
       listingModerated: { $ref: '#/components/messages/ListingModerated' }
+  settlementRequested:
+    address: order.settlement-requested
+    description: Topic exchange `wovely.core`, routing key `order.settlement-requested`. Owner is core (PLAN 8.4, ADR 0010).
+    bindings:
+      amqp:
+        is: routingKey
+        exchange: { name: wovely.core, type: topic, durable: true, autoDelete: false }
+    messages:
+      settlementRequested: { $ref: '#/components/messages/SettlementRequested' }
+  stockReleaseRequested:
+    address: order.stock-release-requested
+    description: Topic exchange `wovely.core`, routing key `order.stock-release-requested`. Owner is core (PLAN 8.4, ADR 0010).
+    bindings:
+      amqp:
+        is: routingKey
+        exchange: { name: wovely.core, type: topic, durable: true, autoDelete: false }
+    messages:
+      stockReleaseRequested: { $ref: '#/components/messages/StockReleaseRequested' }
+  disputeChanged:
+    address: order.dispute-changed
+    description: Topic exchange `wovely.core`, routing key `order.dispute-changed`. Owner is core (PLAN 9.2, ADR 0018).
+    bindings:
+      amqp:
+        is: routingKey
+        exchange: { name: wovely.core, type: topic, durable: true, autoDelete: false }
+    messages:
+      disputeChanged: { $ref: '#/components/messages/DisputeChanged' }
 
 operations:
   publishStockChanged:
@@ -176,6 +203,30 @@ operations:
     action: receive
     channel: { $ref: '#/channels/listingModerated' }
     summary: Notifications turns it into inbox entries and emails, deduped by message id (queue notifications.listingModerated).
+  publishSettlementRequested:
+    action: send
+    channel: { $ref: '#/channels/settlementRequested' }
+    summary: Core, when an order is cancelled, refunded or completed, or a return is refunded (same save as the status).
+  consumeSettlementRequested:
+    action: receive
+    channel: { $ref: '#/channels/settlementRequested' }
+    summary: Payments moves the money once per `operationKey` (queue payments.settlement-requested).
+  publishStockReleaseRequested:
+    action: send
+    channel: { $ref: '#/channels/stockReleaseRequested' }
+    summary: Core, when an unshipped order is cancelled or refunded, or returned goods arrive.
+  consumeStockReleaseRequested:
+    action: receive
+    channel: { $ref: '#/channels/stockReleaseRequested' }
+    summary: Inventory adds each line back once (queue inventory.stock-release-requested).
+  publishDisputeChanged:
+    action: send
+    channel: { $ref: '#/channels/disputeChanged' }
+    summary: Core, for every step of a dispute (DisputeService), in the same save as the step.
+  consumeDisputeChanged:
+    action: receive
+    channel: { $ref: '#/channels/disputeChanged' }
+    summary: Notifications turns it into inbox entries and emails, deduped by message id (queue notifications.dispute-changed).
 
 components:
   messages:
@@ -242,6 +293,27 @@ components:
       headers: { $ref: '#/components/schemas/TraceHeaders' }
       description: "Message id `<eventId>`. An admin's decision on a listing. Ids only, no personal data."
       payload: { $ref: '#/components/schemas/ListingModerated' }
+    SettlementRequested:
+      name: SettlementRequested
+      contentType: application/json
+      correlationId: { location: $message.header#/message_id }
+      headers: { $ref: '#/components/schemas/TraceHeaders' }
+      description: "Message id `<eventId>`. An instruction with one receiver; repeat-safe through `operationKey`."
+      payload: { $ref: '#/components/schemas/SettlementRequested' }
+    StockReleaseRequested:
+      name: StockReleaseRequested
+      contentType: application/json
+      correlationId: { location: $message.header#/message_id }
+      headers: { $ref: '#/components/schemas/TraceHeaders' }
+      description: "Message id `<eventId>`. An instruction with one receiver; repeat-safe per line through `operationId`."
+      payload: { $ref: '#/components/schemas/StockReleaseRequested' }
+    DisputeChanged:
+      name: DisputeChanged
+      contentType: application/json
+      correlationId: { location: $message.header#/message_id }
+      headers: { $ref: '#/components/schemas/TraceHeaders' }
+      description: "Message id `<eventId>`. A step of a dispute. Ids only, nothing people wrote."
+      payload: { $ref: '#/components/schemas/DisputeChanged' }
   schemas:
     TraceHeaders:
       type: object
@@ -381,4 +453,46 @@ components:
         sellerId: { type: string }
         status: { type: string, enum: [APPROVED, REJECTED, NEEDS_CHANGES] }
         reason: { type: [string, 'null'] }
+        occurredAt: { type: string, format: date-time }
+    SettlementRequested:
+      type: object
+      required: [eventId, operationKey, orderId, action, occurredAt]
+      properties:
+        eventId: { type: string }
+        operationKey: { type: string, description: '`release:<orderId>`, `refund:<orderId>` or `return:<returnId>`' }
+        orderId: { type: string }
+        action: { type: string, enum: [RELEASE, REFUND_ALL, REFUND_AMOUNT] }
+        amountCents: { type: [integer, 'null'], description: Only for REFUND_AMOUNT; whole RON cents }
+        occurredAt: { type: string, format: date-time }
+    StockReleaseRequested:
+      type: object
+      required: [eventId, operationId, sellerId, lines, occurredAt]
+      properties:
+        eventId: { type: string }
+        operationId: { type: string, description: '`cancel:<orderId>` or `return:<returnId>`' }
+        sellerId: { type: string }
+        lines:
+          type: array
+          items:
+            type: object
+            required: [productId, quantity]
+            properties:
+              productId: { type: string }
+              quantity: { type: integer, minimum: 1 }
+        occurredAt: { type: string, format: date-time }
+    DisputeChanged:
+      type: object
+      required: [eventId, orderId, orderNumber, buyerId, sellerId, kind, state, actorRole, actorId, occurredAt]
+      properties:
+        eventId: { type: string }
+        orderId: { type: string }
+        orderNumber: { type: string }
+        buyerId: { type: string }
+        sellerId: { type: string }
+        kind: { type: string, enum: [OPENED, HELD, CONTESTED, ESCALATED, MESSAGE, SELLER_REFUNDED, WITHDRAWN, DECIDED] }
+        state: { type: string, enum: [OPEN, UNDER_REVIEW, REFUNDED, SELLER_PAID, SPLIT, WITHDRAWN] }
+        actorRole: { type: string, enum: [BUYER, SELLER, ADMIN, SYSTEM] }
+        actorId: { type: string }
+        respondBy: { type: [string, 'null'], format: date-time, description: Only for OPENED }
+        refundCents: { type: [integer, 'null'], description: What the buyer got back; whole RON cents }
         occurredAt: { type: string, format: date-time }

@@ -74,9 +74,10 @@ class Order {
   recomputeTotal()
   status : EOrderStatus
   shippingAddress, trackingNumber
-  isDisputed, disputeReason
+  dispute : Dispute [0..1]
   ecoShippingLabel, carrierName
-  paidCents, walletRefundedCents, payoutCents
+  paidCents, refundedReturnIds
+  version : Long
   refundedCents : long
   statusHistory : List<OrderStatusChange>
   recordStatusChange(change)
@@ -106,14 +107,19 @@ class ReturnRequest {
   reason, totalCents : long
   status : EReturnStatus name
 }
-class Wallet {
-  id = userId
-  balanceCents : long
+class Dispute <<embedded>> {
+  state : EDisputeState, reason : EDisputeReason
+  openedBy, openedAt, respondBy, sellerSilent
+  announced : {role → date}
+  previousStatus : EOrderStatus
+  messages : {authorId, authorRole, at, text, photos[0..5]} [0..50]
+  decidedAt, decidedBy, refundCents, explanation
 }
-class WalletTransaction {
-  userId, orderId
-  type : EWalletTransactionType
-  amountCents, balanceAfterCents
+class Checkout {
+  id = order id, sellerId
+  state : RESERVING … DONE | FAILED
+  lines, linesTried, holdTried
+  draft, touchedAt, finishedAt
 }
 class ChatMessage {
   senderId, receiverId
@@ -163,15 +169,14 @@ enum EOrderStatus {
 
 User "1" *-- "0..*" Address
 User "0..*" --> "1..*" Role : @DBRef
-User "1" --> "1" Wallet : same id
 User "1" -- "0..*" RefreshToken
 User "1" -- "0..*" Order : buyer or seller
 Order "1" *-- "1..*" OrderItem
 Order "1" *-- "0..*" OrderStatusChange : status_history\n(appended by OrderService#transition)
 Order "1" -- "0..*" ReturnRequest
 ReturnRequest "1" *-- "1..*" OrderItem
-Wallet "1" -- "0..*" WalletTransaction
-Order "1" -- "0..*" WalletTransaction
+Checkout "1" --> "0..1" Order : becomes
+Order *-- "0..1" Dispute
 User "1" -- "0..*" ChatMessage
 User "1" -- "0..*" Report : reporter
 User "1" -- "0..*" SellerReview : seller

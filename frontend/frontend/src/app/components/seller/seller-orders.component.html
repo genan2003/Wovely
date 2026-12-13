@@ -49,6 +49,12 @@
           <p class="text-muted">When you receive orders, they will appear here for management.</p>
         </div>
       }
+      @if (disputed().length) {
+        <button type="button" class="btn btn-outline-danger btn-sm mb-3" [attr.aria-pressed]="onlyDisputed()" [class.active]="onlyDisputed()"
+          (click)="onlyDisputed.set(!onlyDisputed())">
+          {{ onlyDisputed() ? 'Show all orders' : 'Show disputed orders (' + disputed().length + ')' }}
+        </button>
+      }
       @if (orders().length > 0) {
         <div tabindex="0" role="region" aria-label="Orders table" class="orders-table-container">
           <table class="table table-hover align-middle">
@@ -63,7 +69,7 @@
               </tr>
             </thead>
             <tbody>
-              @for (order of orders(); track order.id) {
+              @for (order of shownOrders(); track order.id) {
                 <tr [class.has-timeline]="isExpanded(order.id)">
                   <td>
                     <strong>{{ order.orderNumber }}</strong>
@@ -105,6 +111,7 @@
                     <span [class]="'badge ' + getStatusClass(order.status)">
                       {{ order.status }}
                     </span>
+                    <app-dispute-link [order]="order" viewer="SELLER" />
                   </td>
                   <td>
                     <div class="btn-group">

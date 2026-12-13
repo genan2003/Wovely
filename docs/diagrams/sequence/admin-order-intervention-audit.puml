@@ -3,7 +3,7 @@
 title Admin order intervention with audit trail
 
 ' Derived from: wovely OrderAdminController, services/OrderService#applyIntervention and #transition,
-' services/OrderStatusPolicy, services/WalletService, services/AuditService; frontend order-resolution.component.ts
+' services/OrderStatusPolicy, services/SettlementInstructions, services/AuditService; frontend order-resolution.component.ts
 autonumber
 actor "Admin" as A
 participant "Angular SPA" as Web
@@ -11,7 +11,7 @@ box "core service :8081" #FAF6EF
   participant "OrderAdminController" as Ctl
   participant "OrderService" as Svc
   participant "OrderStatusPolicy" as Policy
-  participant "WalletService" as Wal
+  participant "SettlementInstructions\n(order outbox)" as Wal
   participant "AuditService" as Audit
 end box
 participant "InventoryClient" as Inv
@@ -33,9 +33,9 @@ alt UPDATE_STATUS, FORCE_REFUND, CANCEL_ORDER, MARK_DISPUTED, RESOLVE_DISPUTE
       Svc -> Inv : release(each item)
     end
     alt to is CANCELLED or REFUNDED
-      Svc -> Wal : refundRemaining(order)
+      Svc -> Wal : refundAll(order)
     else to is COMPLETED
-      Svc -> Wal : releaseToSeller(order)
+      Svc -> Wal : release(order)
     end
   end
 else UPDATE_TRACKING

@@ -8,6 +8,8 @@ import { Product } from '../../models/product.model';
 import { UserCrmComponent } from './user-crm/user-crm';
 import { OrderResolutionComponent } from './order-resolution/order-resolution.component';
 import { AdminReturnsComponent } from './returns-management/returns-management.component';
+import { AdminDisputesComponent } from './disputes/admin-disputes.component';
+import { DisputeService } from '../../services/dispute.service';
 import { FlaggedContentComponent } from './flagged-content/flagged-content.component';
 import { AuditTrailComponent } from './audit-trail/audit-trail.component';
 import { ToastService } from '../../services/toast.service';
@@ -16,8 +18,8 @@ import { ImageFallbackDirective } from '../../directives/image-fallback.directiv
 import { StoredImage, toRefs } from '../../models/media.model';
 import { PhotoUploaderComponent } from '../shared/photo-uploader/photo-uploader.component';
 
-export type AdminTab = 'ads' | 'users' | 'orders' | 'returns' | 'flags' | 'audit';
-const TABS: AdminTab[] = ['ads', 'users', 'orders', 'returns', 'flags', 'audit'];
+export type AdminTab = 'ads' | 'users' | 'orders' | 'returns' | 'disputes' | 'flags' | 'audit';
+const TABS: AdminTab[] = ['ads', 'users', 'orders', 'returns', 'disputes', 'flags', 'audit'];
 
 @Component({
   selector: 'app-admin',
@@ -26,6 +28,7 @@ const TABS: AdminTab[] = ['ads', 'users', 'orders', 'returns', 'flags', 'audit']
     UserCrmComponent,
     OrderResolutionComponent,
     AdminReturnsComponent,
+    AdminDisputesComponent,
     FlaggedContentComponent,
     AuditTrailComponent,
     EmptyStateComponent,
@@ -39,12 +42,16 @@ export class AdminComponent implements OnInit {
   private adminService = inject(AdminService);
   private route = inject(ActivatedRoute);
   private toast = inject(ToastService);
+  private disputes = inject(DisputeService);
+  /** Disputes that wait for a decision (PLAN.md 9.2). */
+  readonly disputesWaiting = signal(0);
 
   readonly tabs: { id: AdminTab; label: string }[] = [
     { id: 'ads', label: 'Listings to approve' },
     { id: 'users', label: 'Users' },
     { id: 'orders', label: 'Orders' },
     { id: 'returns', label: 'Refunds' },
+    { id: 'disputes', label: 'Disputes' },
     { id: 'flags', label: 'Reports' },
     { id: 'audit', label: 'Audit trail' },
   ];
@@ -74,6 +81,9 @@ export class AdminComponent implements OnInit {
       this.activeTab.set(tab);
     }
     this.loadPendingAds();
+    if (this.activeTab() !== 'disputes') { // that section reports the number itself
+      this.disputes.list(null, 0, 1).subscribe({ next: (r) => this.disputesWaiting.set(r.waiting ?? 0), error: () => undefined });
+    }
   }
 
   loadPendingAds(): void {

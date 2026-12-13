@@ -39,17 +39,17 @@ interface InFlight {
       </legend>
       <p class="uploader__hint" [id]="hintId">
         JPEG, PNG or WebP, up to 8 MB each.
-        @if (max() > 1) { The first photo is the cover. }
-        Location data is removed from every photo.
+        @if (cover() && max() > 1) { The first photo is the cover. }
+        {{ hint() }}
       </p>
 
       @if (images().length + uploads().length > 0) {
         <ol class="uploader__list">
           @for (image of images(); track image.mediaId; let i = $index, first = $first, last = $last) {
-            <li class="tile" [class.tile--cover]="first && max() > 1">
+            <li class="tile" [class.tile--cover]="cover() && first && max() > 1">
               <div class="tile__frame">
                 <img class="tile__img" [src]="image.urls.thumb" alt="" width="320" height="320" />
-                @if (first && max() > 1) {
+                @if (cover() && first && max() > 1) {
                   <span class="tile__cover">Cover</span>
                 }
               </div>
@@ -63,7 +63,7 @@ interface InFlight {
                 [value]="image.alt"
                 [attr.aria-invalid]="showErrors() && !image.alt.trim() ? 'true' : null"
                 [attr.aria-describedby]="showErrors() && !image.alt.trim() ? altId(image) + '-error' : null"
-                placeholder="e.g. Indigo linen runner on an oak table"
+                [placeholder]="example()"
                 (input)="describe(i, $any($event.target).value)"
               />
               @if (showErrors() && !image.alt.trim()) {
@@ -214,6 +214,10 @@ export class PhotoUploaderComponent {
   readonly purpose = input.required<MediaPurpose>();
   readonly max = input(8);
   readonly label = input('Photos');
+  /** The first photo stands for the rest; evidence photos have no cover. */
+  readonly cover = input(true);
+  readonly hint = input('Location data is removed from every photo.');
+  readonly example = input('e.g. Indigo linen runner on an oak table');
   /** Highlight photos without a description (set when the form is submitted). */
   readonly showErrors = input(false);
   /** Finished uploads, in order; the first is the cover. */
@@ -282,7 +286,7 @@ export class PhotoUploaderComponent {
     if (to < 0 || to >= list.length) return;
     [list[index], list[to]] = [list[to], list[index]];
     this.images.set(list);
-    this.announcement.set(`Photo moved to position ${to + 1} of ${list.length}${to === 0 ? ', now the cover' : ''}.`);
+    this.announcement.set(`Photo moved to position ${to + 1} of ${list.length}${this.cover() && to === 0 ? ', now the cover' : ''}.`);
   }
 
   remove(index: number): void {

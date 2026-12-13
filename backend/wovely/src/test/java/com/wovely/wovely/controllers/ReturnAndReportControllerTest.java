@@ -46,7 +46,8 @@ class ReturnAndReportControllerTest extends SecuredWebMvcTest {
     @MockitoBean com.wovely.wovely.repository.AuditLogRepository auditLogRepository;
     @MockitoBean com.wovely.wovely.clients.CatalogClient catalogClient;
     @MockitoBean com.wovely.wovely.clients.InventoryClient inventoryClient;
-    @MockitoBean com.wovely.wovely.services.WalletService walletService;
+    @MockitoBean com.wovely.wovely.checkout.CheckoutSaga checkoutSaga;
+    @MockitoBean com.wovely.wovely.services.OrderHoldService orderHolds;
     @MockitoBean com.wovely.wovely.services.EcoCarrierService ecoCarrierService;
 
     static final String RETURN = """

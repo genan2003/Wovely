@@ -49,6 +49,11 @@
             },
             "QuantityRequest": {
                 "properties": {
+                    "operationId": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                    },
                     "quantity": {
                         "format": "int32",
                         "type": "integer"
@@ -60,6 +65,24 @@
                 },
                 "required": [
                     "quantity",
+                    "sellerId"
+                ],
+                "type": "object"
+            },
+            "UndoRequest": {
+                "properties": {
+                    "operationId": {
+                        "maxLength": 200,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "sellerId": {
+                        "minLength": 1,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "operationId",
                     "sellerId"
                 ],
                 "type": "object"
@@ -649,6 +672,47 @@
                         "application/json": {
                             "schema": {
                                 "$ref": "#/components/schemas/QuantityRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "additionalProperties": {},
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "internal-stock-controller"
+                ]
+            }
+        },
+        "/internal/inventory/stock/{productId}/undo": {
+            "post": {
+                "operationId": "undo",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "productId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UndoRequest"
                             }
                         }
                     },

@@ -1,6 +1,18 @@
 {
     "components": {
         "schemas": {
+            "AnalyzeRequest": {
+                "properties": {
+                    "ownerId": {
+                        "minLength": 1,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "ownerId"
+                ],
+                "type": "object"
+            },
             "AttachRequest": {
                 "properties": {
                     "attachedTo": {
@@ -26,7 +38,9 @@
                             "LISTING",
                             "REVIEW",
                             "AVATAR",
-                            "CHAT"
+                            "CHAT",
+                            "DISPUTE",
+                            "LOOKUP"
                         ],
                         "type": "string"
                     }
@@ -50,7 +64,9 @@
                             "LISTING",
                             "REVIEW",
                             "AVATAR",
-                            "CHAT"
+                            "CHAT",
+                            "DISPUTE",
+                            "LOOKUP"
                         ],
                         "type": "string"
                     },
@@ -91,6 +107,23 @@
                 ],
                 "type": "object"
             },
+            "FeaturesRequest": {
+                "properties": {
+                    "ids": {
+                        "items": {
+                            "minLength": 1,
+                            "type": "string"
+                        },
+                        "maxItems": 500,
+                        "minItems": 0,
+                        "type": "array"
+                    }
+                },
+                "required": [
+                    "ids"
+                ],
+                "type": "object"
+            },
             "ImportRequest": {
                 "properties": {
                     "attachedTo": {
@@ -107,7 +140,9 @@
                             "LISTING",
                             "REVIEW",
                             "AVATAR",
-                            "CHAT"
+                            "CHAT",
+                            "DISPUTE",
+                            "LOOKUP"
                         ],
                         "type": "string"
                     },
@@ -123,6 +158,37 @@
                     "purpose",
                     "sourceUrl"
                 ],
+                "type": "object"
+            },
+            "MediaFeatures": {
+                "properties": {
+                    "attachedTo": {
+                        "type": "string"
+                    },
+                    "embedding": {
+                        "items": {
+                            "format": "float",
+                            "type": "number"
+                        },
+                        "type": "array"
+                    },
+                    "embeddingModel": {
+                        "type": "string"
+                    },
+                    "mediaId": {
+                        "type": "string"
+                    },
+                    "ownerId": {
+                        "type": "string"
+                    },
+                    "phash": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "purpose": {
+                        "type": "string"
+                    }
+                },
                 "type": "object"
             },
             "MediaRef": {
@@ -416,6 +482,39 @@
                 ]
             }
         },
+        "/internal/media/features": {
+            "post": {
+                "operationId": "features",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/FeaturesRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/MediaFeatures"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "internal-media-controller"
+                ]
+            }
+        },
         "/internal/media/import": {
             "post": {
                 "operationId": "importFrom",
@@ -435,6 +534,46 @@
                             "*/*": {
                                 "schema": {
                                     "$ref": "#/components/schemas/MediaRef"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "internal-media-controller"
+                ]
+            }
+        },
+        "/internal/media/{id}/analyze": {
+            "post": {
+                "operationId": "analyze",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AnalyzeRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MediaFeatures"
                                 }
                             }
                         },

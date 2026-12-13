@@ -9,7 +9,7 @@ package "wovely-common\ncom.wovely.common" as Common {
   rectangle "error" as CErr
   rectangle "security" as CSec
   rectangle "web" as CWeb
-  rectangle "events\n(StockChanged, ProductChanged,\nMediaReady, MediaRef,\nOrderStatusChanged, ReturnStatusChanged,\nListingModerated, PenaltyApplied, MessageSent)" as CEvt
+  rectangle "events\n(StockChanged, ProductChanged,\nMediaReady, MediaRef,\nOrderStatusChanged, ReturnStatusChanged,\nDisputeChanged, ListingModerated, PenaltyApplied, MessageSent)" as CEvt
   rectangle "events.outbox\n(OutboxEvent, EmbeddedOutboxRelay)" as COut
   rectangle "money\n(Money, MoneyMigration)" as CMoney
 }
@@ -47,6 +47,8 @@ package "wovely (core)\ncom.wovely.wovely" as Core {
   rectangle "services" as WS
   rectangle "clients" as WCl
   rectangle "realtime" as WR
+  rectangle "checkout\n(CheckoutSaga, CheckoutStore,\nCheckoutRecoveryJob)" as WCk
+  rectangle "idempotency\n(IdempotencyFilter, IdempotencyStore)" as WIdem
   rectangle "messaging\n(CoreEventsConfig, CoreOutboxRelay)" as WMsg
   rectangle "repository" as WRp
   rectangle "models, payload" as WM
@@ -70,9 +72,20 @@ package "inventory\ncom.wovely.inventory" as Inventory {
   rectangle "models" as IM
 }
 
+package "payments\ncom.wovely.payments" as Payments {
+  rectangle "controllers" as YC
+  rectangle "services\n(LedgerService)" as YS
+  rectangle "repository\n(LedgerStore, SQL)" as YR
+  rectangle "models" as YM
+  rectangle "messaging\n(SettlementListener)" as YMsg
+}
+
 WC --> WS
 WC --> WR
 WS --> WCl
+WS --> WCk
+WCk --> WCl
+WCk --> WRp
 WS --> WRp
 WRp --> WM
 PC --> PS
@@ -93,6 +106,11 @@ Inventory ..> Common
 Media ..> Common
 Search ..> Common
 Notifications ..> Common
+Payments ..> Common
+YC --> YS
+YMsg --> YS
+YS --> YR
+YR --> YM
 WMsg --> COut
 PMsg --> COut
 NC --> NS

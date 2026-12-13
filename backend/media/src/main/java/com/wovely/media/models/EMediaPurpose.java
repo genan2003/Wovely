@@ -6,6 +6,8 @@ public enum EMediaPurpose {
     REVIEW(false, true),
     AVATAR(false, true),
     CHAT(false, false),
+    /** Evidence in a dispute (PLAN.md 9.2): core shows it to the buyer, the seller and admins only. */
+    DISPUTE(false, false),
     /** A seller's photo to find one of their own listings with (PLAN.md 7.3); never attached, deleted after 1 h. */
     LOOKUP(true, false);
 
@@ -27,7 +29,7 @@ public enum EMediaPurpose {
         return this == LISTING || this == LOOKUP;
     }
 
-    /** Whether anyone may read the metadata of a ready item; chat media stays with its owner. */
+    /** Whether anyone may read the metadata of a ready item; chat and dispute media stay with their owner. */
     public boolean publiclyVisible() {
         return publiclyVisible;
     }

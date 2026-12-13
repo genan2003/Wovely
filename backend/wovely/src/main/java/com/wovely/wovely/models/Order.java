@@ -8,9 +8,14 @@ import org.springframework.data.mongodb.core.mapping.Field;
 @Document(collection = "orders")
 @org.springframework.data.mongodb.core.index.CompoundIndex(name = "buyer", def = "{'buyer_id': 1}")
 @org.springframework.data.mongodb.core.index.CompoundIndex(name = "seller", def = "{'seller_id': 1}")
+@org.springframework.data.mongodb.core.index.CompoundIndex(name = "status_created", def = "{'status': 1, 'created_at': 1}")
 public class Order {
     @Id
     private String id;
+
+    /** Grows with every save; a save based on an older one is refused (PLAN.md 8.4), so no change is overwritten. */
+    @org.springframework.data.annotation.Version
+    private Long version;
 
     /** Notification events written with this document and published by the outbox relay (PLAN.md 8.3, ADR 0009). */
     @com.fasterxml.jackson.annotation.JsonIgnore
@@ -76,11 +81,8 @@ public class Order {
     @Field("admin_notes")
     private String adminNotes;
 
-    @Field("is_disputed")
-    private Boolean isDisputed;
-
-    @Field("dispute_reason")
-    private String disputeReason;
+    /** At most one (PLAN.md 9.2); while it is active the status is DISPUTED. */
+    private Dispute dispute;
 
     @Field("eco_shipping_label")
     private String ecoShippingLabel;
@@ -102,15 +104,20 @@ public class Order {
     private Double estimatedCo2Kg;
     private Date labelGeneratedAt;
 
-    // Mock wallet escrow (PLAN.md 3.7); null paidCents = not paid through the wallet (legacy/manual orders)
+    /** What the buyer paid from the wallet; null = not paid through it (manual sales, orders from before it existed). */
     private Long paidCents;
+    /** Only read when old wallets are moved to payments (PLAN.md 8.4); payments keeps these numbers now. */
     private Long walletRefundedCents;
     private Long payoutCents;
+    /** Returns whose money and stock instructions are in this order already, so a repeated refund can't count twice. */
+    private java.util.List<String> refundedReturnIds = new java.util.ArrayList<>();
+    /** Set while a seller's edit changes the hold at payments; see OrderHoldService. */
+    @org.springframework.data.mongodb.core.index.Indexed(sparse = true)
+    private Date editPendingSince;
 
     public Order() {
         this.createdAt = new Date();
         this.updatedAt = new Date();
-        this.isDisputed = false;
     }
 
     public String getId() {
@@ -119,6 +126,15 @@ public class Order {
 
     public void setId(String id) {
         this.id = id;
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public Long getVersion() {
+        return version;
+    }
+
+    public void setVersion(Long version) {
+        this.version = version;
     }
 
     public String getOrderNumber() {
@@ -246,20 +262,13 @@ public class Order {
         this.adminNotes = adminNotes;
     }
 
-    public Boolean getIsDisputed() {
-        return isDisputed;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public Dispute getDispute() {
+        return dispute;
     }
 
-    public void setIsDisputed(Boolean isDisputed) {
-        this.isDisputed = isDisputed;
-    }
-
-    public String getDisputeReason() {
-        return disputeReason;
-    }
-
-    public void setDisputeReason(String disputeReason) {
-        this.disputeReason = disputeReason;
+    public void setDispute(Dispute dispute) {
+        this.dispute = dispute;
     }
 
     public String getEcoShippingLabel() {
@@ -316,6 +325,15 @@ public class Order {
     public void setWalletRefundedCents(Long walletRefundedCents) { this.walletRefundedCents = walletRefundedCents; }
     public Long getPayoutCents() { return payoutCents; }
     public void setPayoutCents(Long payoutCents) { this.payoutCents = payoutCents; }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public java.util.List<String> getRefundedReturnIds() {
+        return refundedReturnIds == null ? (refundedReturnIds = new java.util.ArrayList<>()) : refundedReturnIds;
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public Date getEditPendingSince() { return editPendingSince; }
+    public void setEditPendingSince(Date editPendingSince) { this.editPendingSince = editPendingSince; }
 
     public Date getDeliveredAt() { return deliveredAt; }
     public void setDeliveredAt(Date deliveredAt) { this.deliveredAt = deliveredAt; }

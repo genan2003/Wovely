@@ -7,4 +7,5 @@ import com.wovely.wovely.models.ReturnRequest;
 public interface ReturnRequestRepository extends MongoRepository<ReturnRequest, String> {
     List<ReturnRequest> findByBuyerId(String buyerId);
     List<ReturnRequest> findBySellerId(String sellerId);
+    List<ReturnRequest> findByOrderId(String orderId);
 }

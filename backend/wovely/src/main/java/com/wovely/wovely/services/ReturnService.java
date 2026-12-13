@@ -6,7 +6,6 @@ import java.util.List;
 
 import org.springframework.stereotype.Service;
 
-import com.wovely.wovely.clients.CatalogClient;
 import com.wovely.common.error.ApiException;
 import com.wovely.wovely.models.EOrderStatus;
 import com.wovely.wovely.models.EReturnStatus;
@@ -25,21 +24,14 @@ public class ReturnService {
     private final ReturnRequestRepository returnRepository;
     private final OrderRepository orderRepository;
     private final OrderService orderService;
-    private final CatalogClient catalogClient;
     private final OwnershipGuard ownership;
     private final AuditService auditService;
-    private final WalletService walletService;
-    private final com.wovely.wovely.clients.InventoryClient inventoryClient;
 
     public ReturnService(ReturnRequestRepository returnRepository, OrderRepository orderRepository,
-            OrderService orderService, CatalogClient catalogClient, OwnershipGuard ownership, AuditService auditService,
-            WalletService walletService, com.wovely.wovely.clients.InventoryClient inventoryClient) {
-        this.walletService = walletService;
-        this.inventoryClient = inventoryClient;
+            OrderService orderService, OwnershipGuard ownership, AuditService auditService) {
         this.returnRepository = returnRepository;
         this.orderRepository = orderRepository;
         this.orderService = orderService;
-        this.catalogClient = catalogClient;
         this.ownership = ownership;
         this.auditService = auditService;
     }
@@ -49,6 +41,9 @@ public class ReturnService {
         Order order = orderRepository.findById(request.orderId())
                 .orElseThrow(() -> ApiException.badRequest("Original order not found."));
         ownership.requireAnyOf(order.getBuyerId());
+        if (order.getDispute() != null && order.getDispute().isDecided()) {
+            throw ApiException.conflict("The dispute about this order was decided; that is final");
+        }
         if (order.getStatus() != EOrderStatus.DELIVERED && order.getStatus() != EOrderStatus.COMPLETED) {
             throw ApiException.conflict("Only delivered orders can be returned (current status: " + order.getStatus() + ")");
         }
@@ -118,6 +113,9 @@ public class ReturnService {
             refund(ret);
         }
         ret.setStatus(next.name());
+        if (next.isTerminal()) {
+            ret.setDecidedAt(new Date());
+        }
         var me = com.wovely.wovely.security.OwnershipGuard.current();
         announce(ret, current, next, me == null ? "system" : me.getId());
         ReturnRequest saved = returnRepository.save(ret);
@@ -125,25 +123,31 @@ public class ReturnService {
         return saved;
     }
 
+    /**
+     * Writes the refund and the restock into the order, once per return: the order and the return are two documents, so if
+     * the second save fails the seller tries again and gets here a second time.
+     */
     private void refund(ReturnRequest ret) {
-        for (OrderItem item : ret.getItems()) {
-            inventoryClient.release(ret.getSellerId(), item.getProductId(), item.getQuantity());
+        Order order = orderRepository.findById(ret.getOrderId())
+                .orElseThrow(() -> ApiException.conflict("The order of this return no longer exists"));
+        if (order.getRefundedReturnIds().contains(ret.getId())) {
+            return;
         }
-        orderRepository.findById(ret.getOrderId()).ifPresent(order -> {
-            long returnCents = ret.getTotalCents() == null ? 0 : ret.getTotalCents();
-            long refunded = Math.addExact(order.getRefundedCents() == null ? 0 : order.getRefundedCents(), returnCents);
-            order.setRefundedCents(refunded);
-            walletService.refundReturn(order, returnCents);
-            // Every item came back: the order becomes REFUNDED, whose transition hook refunds what is left
-            // of the payment — the delivery fee (returns themselves refund item prices only).
-            if (refunded >= order.itemsTotalCents() && !OrderStatusPolicy.isTerminal(order.getStatus())) {
-                // Goods are back and restocked above, so this must not restock again (restocksOn is false
-                // for DELIVERED/COMPLETED → REFUNDED).
-                orderService.transition(order, EOrderStatus.REFUNDED, Actor.SYSTEM, "All items returned");
-            }
-            order.setUpdatedAt(new Date());
-            orderRepository.save(order);
-        });
+        order.getRefundedReturnIds().add(ret.getId());
+        SettlementInstructions.releaseStock(order, "return:" + ret.getId(), ret.getItems());
+        long returnCents = ret.getTotalCents() == null ? 0 : ret.getTotalCents();
+        long refunded = Math.addExact(order.getRefundedCents() == null ? 0 : order.getRefundedCents(), returnCents);
+        order.setRefundedCents(refunded);
+        SettlementInstructions.refundReturn(order, ret.getId(), returnCents);
+        // Every item came back: the order becomes REFUNDED, whose transition refunds what is left of the payment —
+        // the delivery fee (returns themselves refund item prices only).
+        if (refunded >= order.itemsTotalCents() && !OrderStatusPolicy.isTerminal(order.getStatus())) {
+            // Goods are back and restocked above, so this must not restock again (restocksOn is false
+            // for DELIVERED/COMPLETED → REFUNDED).
+            orderService.transition(order, EOrderStatus.REFUNDED, Actor.SYSTEM, "All items returned");
+        }
+        order.setUpdatedAt(new Date());
+        orderRepository.save(order);
     }
 
     /** Queues a ReturnStatusChanged in the return's own outbox: same save as the status (PLAN.md 8.3). */

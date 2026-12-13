@@ -17,6 +17,9 @@ class InventoryApplicationIT extends AbstractMongoIT {
     @Autowired
     MockMvc mvc;
 
+    @Autowired
+    com.wovely.inventory.stock.StockLedger ledger;
+
     @Test
     void sellerEndpointWithoutTokenIsRejected() throws Exception {
         mvc.perform(get("/api/inventory/seller/{sellerId}", "any-seller"))
@@ -41,5 +44,22 @@ class InventoryApplicationIT extends AbstractMongoIT {
             .andExpect(jsonPath("$.components.securitySchemes.bearerJwt.scheme").value("bearer"))
             .andExpect(jsonPath("$.servers[0].url").value("http://localhost:8090"));
         mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
+    }
+
+    /** PLAN.md 8.4: the ids an item remembers are bookkeeping, not something sellers see or views should load. */
+    @Test
+    void rememberedOperationsStayOutOfTheSellersView() throws Exception {
+        String product = "p-" + java.util.UUID.randomUUID();
+        ledger.init(product, TestTokens.SELLER_ID, 5, 2, null);
+        ledger.reserve(product, TestTokens.SELLER_ID, 2, "checkout:o-1:0");
+
+        String body = mvc.perform(get("/api/inventory/seller/{sellerId}/product/{productId}", TestTokens.SELLER_ID, product)
+                .header("Authorization", TestTokens.bearer(TestTokens.seller())))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String all = mvc.perform(get("/api/inventory/seller/{sellerId}", TestTokens.SELLER_ID)
+                .header("Authorization", TestTokens.bearer(TestTokens.seller())))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(body + all).contains(product)
+            .doesNotContain("recentOps").doesNotContain("checkout:o-1:0");
     }
 }

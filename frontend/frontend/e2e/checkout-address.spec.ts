@@ -114,3 +114,63 @@ test('checkout pauses when delivery prices cannot be loaded', async ({ page }) =
   await expect(page.getByRole('alert').filter({ hasText: 'Delivery prices couldn’t be loaded' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Checkout for this Shop/ })).toBeDisabled();
 });
+
+/** PLAN.md 10.4 — the first answer is lost on the way back; trying again must not place a second order. */
+test('retrying a checkout whose answer was lost reuses its idempotency key', async ({ page }) => {
+  await restoreSession(page, { id: 'buyer-1', username: 'testuser', roles: ['ROLE_USER'] });
+  await page.addInitScript(([product]) => {
+    localStorage.setItem('wovely_cart', JSON.stringify([{ ...product, quantity: 1 }]));
+  }, [sampleProducts[0]]);
+  await mockBackend(page, {
+    '^/api/wallet$': { balanceCents: 10000, balance: 100, currency: 'RON' },
+    '^/api/products/p-1$': sampleProducts[0],
+    '^/api/user/addresses$': [{ id: 'home', recipientName: 'Ana Pop', street: 'Str. Florilor 3', city: 'Sibiu', country: 'Romania', default: true }],
+  });
+  const keys: (string | undefined)[] = [];
+  await page.route(/\/api\/orders$/, async (route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: [] });
+    keys.push(route.request().headers()['idempotency-key']);
+    if (keys.length === 1) return route.abort('connectionreset');
+    return route.fulfill({ status: 201, json: { id: 'o-1', status: 'PENDING', items: [] } });
+  });
+
+  await page.goto('/cart');
+  const checkout = page.getByRole('button', { name: /Checkout for this Shop/ });
+  await checkout.click();
+  await expect(page.getByText('you won’t be charged twice')).toBeVisible();
+  await checkout.click();
+  await expect(page.getByText('Order placed.')).toBeVisible();
+
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+});
+
+/** PLAN.md 8.4 — paid, but the order is stored a little later: the buyer reads that, not "nothing was charged". */
+test('an order that is still being confirmed is not reported as failed', async ({ page }) => {
+  await restoreSession(page, { id: 'buyer-1', username: 'testuser', roles: ['ROLE_USER'] });
+  await page.addInitScript(([product]) => {
+    localStorage.setItem('wovely_cart', JSON.stringify([{ ...product, quantity: 1 }]));
+  }, [sampleProducts[0]]);
+  await mockBackend(page, {
+    '^/api/wallet$': { balanceCents: 10000, balance: 100, currency: 'RON' },
+    '^/api/products/p-1$': sampleProducts[0],
+    '^/api/user/addresses$': [{ id: 'home', recipientName: 'Ana Pop', street: 'Str. Florilor 3', city: 'Sibiu', country: 'Romania', default: true }],
+  });
+  const keys: (string | undefined)[] = [];
+  await page.route(/\/api\/orders$/, async (route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: [] });
+    keys.push(route.request().headers()['idempotency-key']);
+    return route.fulfill({ status: 504, json: { status: 504,
+      message: 'Your order is still being confirmed. Check your orders in a minute before trying again' } });
+  });
+
+  await page.goto('/cart');
+  const checkout = page.getByRole('button', { name: /Checkout for this Shop/ });
+  await checkout.click();
+  await expect(page.getByText('Your order is still being confirmed')).toBeVisible();
+  await expect(page.getByText('Nothing was charged')).toHaveCount(0);
+  await checkout.click();
+  await expect.poll(() => keys.length).toBe(2);
+  expect(keys[1]).toBe(keys[0]); // trying again can't place a second order
+});

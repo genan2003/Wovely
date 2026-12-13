@@ -23,7 +23,9 @@ import com.wovely.wovely.models.EOrderStatus;
  * PENDING ─┬─► CONFIRMED ─► PROCESSING ─► SHIPPED ─► DELIVERED ─► COMPLETED
  *          └──────────────────►┘
  * CANCELLED: buyer from PENDING/CONFIRMED, seller up to PROCESSING
- * REFUNDED / DISPUTED / anything else: admin only (intervention)
+ * COMPLETED pays the seller: the buyer, the 30-day timer or an admin, never the seller
+ * DISPUTED: only DisputeService moves an order there and back (PLAN.md 9.2)
+ * REFUNDED / anything else: admin only (intervention)
  * CANCELLED and REFUNDED are terminal for everyone.
  * </pre>
  */
@@ -47,7 +49,7 @@ public final class OrderStatusPolicy {
         allow(PROCESSING, SHIPPED, Actor.SELLER);
         allow(PROCESSING, CANCELLED, Actor.SELLER);
         allow(SHIPPED, DELIVERED, Actor.BUYER, Actor.SELLER);
-        allow(DELIVERED, COMPLETED, Actor.BUYER, Actor.SELLER);
+        allow(DELIVERED, COMPLETED, Actor.BUYER); // not the seller: it pays them (PLAN.md 9.2)
     }
 
     private OrderStatusPolicy() {

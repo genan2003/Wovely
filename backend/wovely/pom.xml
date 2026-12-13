@@ -28,11 +28,28 @@
 	</scm>
 	<properties>
 		<java.version>17</java.version>
+		<shedlock.version>7.12.0</shedlock.version>
 		<jacoco.version>0.8.13</jacoco.version>
 		<jacoco.minLineCoverage>0.70</jacoco.minLineCoverage>
 		<jacoco.haltOnFailure>true</jacoco.haltOnFailure>
 	</properties>
 	<dependencies>
+		<!-- Idempotency keys: first responses kept for 24 h (PLAN.md 10.4, ADR 0017) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-data-redis</artifactId>
+		</dependency>
+		<!-- Scheduled jobs run on one instance at a time (PLAN.md 10.3, ADR 0016) -->
+		<dependency>
+			<groupId>net.javacrumbs.shedlock</groupId>
+			<artifactId>shedlock-spring</artifactId>
+			<version>${shedlock.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>net.javacrumbs.shedlock</groupId>
+			<artifactId>shedlock-provider-mongo</artifactId>
+			<version>${shedlock.version}</version>
+		</dependency>
 		<!-- Notification events through the embedded outbox (PLAN.md 8.3) -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

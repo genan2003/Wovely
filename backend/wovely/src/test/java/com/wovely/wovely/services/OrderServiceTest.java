@@ -30,6 +30,8 @@ import org.springframework.http.HttpStatus;
 import com.wovely.wovely.clients.CatalogClient;
 import com.wovely.wovely.clients.CatalogClient.ProductSnapshot;
 import com.wovely.common.error.ApiException;
+import com.wovely.common.events.SettlementRequested;
+import com.wovely.common.events.SettlementRequested.Action;
 import com.wovely.wovely.models.EOrderStatus;
 import com.wovely.wovely.models.Order;
 import com.wovely.wovely.models.OrderItem;
@@ -39,6 +41,7 @@ import com.wovely.wovely.payload.request.UpdateOrderRequest;
 import com.wovely.wovely.payload.response.OrderDTO;
 import com.wovely.wovely.repository.OrderRepository;
 import com.wovely.wovely.services.OrderStatusPolicy.Actor;
+import com.wovely.wovely.support.Instructions;
 import com.wovely.wovely.support.Orders;
 
 /** PLAN.md 2.3 (interventions), 2.4 (transitions), 2.5 (edit reconciles stock). */
@@ -47,12 +50,14 @@ import com.wovely.wovely.support.Orders;
 class OrderServiceTest {
 
     @Mock OrderRepository orderRepository;
+    @Mock com.wovely.wovely.repository.ReturnRequestRepository returnRepository;
     @Mock CatalogClient catalogClient;
     @Mock com.wovely.wovely.clients.InventoryClient inventoryClient;
     @Mock AuditService auditService;
     @Mock EcoCarrierService ecoCarrierService;
     @Mock AddressService addressService;
-    @Mock WalletService walletService;
+    @Mock com.wovely.wovely.clients.PaymentsClient payments;
+    @Mock OrderHoldService orderHolds;
     @Mock com.wovely.wovely.repository.UserRepository userRepository;
     final io.micrometer.core.instrument.simple.SimpleMeterRegistry meters =
             new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
@@ -66,6 +71,9 @@ class OrderServiceTest {
         order = Orders.order("o-1", "buyer-1", "seller-1", EOrderStatus.SHIPPED); // 1 item: p-1 × 2 @ 10.0
         when(orderRepository.findById("o-1")).thenReturn(Optional.of(order));
         when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(orderRepository.insert(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+        service.checkoutSaga = new com.wovely.wovely.checkout.CheckoutSaga(new com.wovely.wovely.checkout.InMemoryCheckoutStore(),
+                inventoryClient, payments, orderRepository);
     }
 
     private static OrderInterventionRequest intervention(String action, EOrderStatus newStatus, String reason) {
@@ -84,41 +92,15 @@ class OrderServiceTest {
 
     // ---------------------------------------------------------------- 2.3 interventions
 
+    /** PLAN.md 9.2: a disputed order is decided, not edited around; the dispute itself is in DisputeIT. */
     @Test
-    void markDisputedPersistsFlagReasonAndStatusInOneSave() {
-        service.applyIntervention("o-1", intervention("MARK_DISPUTED", null, "Item never arrived"));
-        Order s = saved();
-        assertThat(s.getStatus()).isEqualTo(EOrderStatus.DISPUTED);
-        assertThat(s.getIsDisputed()).isTrue();
-        assertThat(s.getDisputeReason()).isEqualTo("Item never arrived");
-        verify(auditService, times(1)).record(eq("ORDER_INTERVENTION"), eq("o-1"), contains("SHIPPED -> DISPUTED"));
-    }
-
-    @Test
-    void resolveDisputeClearsFlagAndMovesToNewStatus() {
+    void noInterventionOnADisputedOrder() {
         order.setStatus(EOrderStatus.DISPUTED);
-        order.setIsDisputed(true);
-        order.setDisputeReason("x");
-        service.applyIntervention("o-1", intervention("RESOLVE_DISPUTE", EOrderStatus.DELIVERED, "Proof of delivery"));
-        Order s = saved();
-        assertThat(s.getIsDisputed()).isFalse();
-        assertThat(s.getDisputeReason()).isNull();
-        assertThat(s.getStatus()).isEqualTo(EOrderStatus.DELIVERED);
-    }
-
-    @Test
-    void resolveDisputeWithoutNewStatusIsBadRequestAndNothingIsSaved() {
-        order.setStatus(EOrderStatus.DISPUTED);
-        order.setIsDisputed(true);
-        assertThatThrownBy(() -> service.applyIntervention("o-1", intervention("RESOLVE_DISPUTE", null, null)))
-            .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+        for (String action : List.of("UPDATE_STATUS", "FORCE_REFUND", "CANCEL_ORDER", "UPDATE_TRACKING")) {
+            assertThatThrownBy(() -> service.applyIntervention("o-1", intervention(action, EOrderStatus.DELIVERED, "x")))
+                .as(action).isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        }
         verify(orderRepository, never()).save(any());
-    }
-
-    @Test
-    void resolvingAnUndisputedOrderIsConflict() {
-        assertThatThrownBy(() -> service.applyIntervention("o-1", intervention("RESOLVE_DISPUTE", EOrderStatus.DELIVERED, null)))
-            .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
     }
 
     @Test
@@ -130,15 +112,25 @@ class OrderServiceTest {
     @Test
     void forceRefundAfterShippingDoesNotRestock() {
         service.applyIntervention("o-1", intervention("FORCE_REFUND", null, "Lost parcel"));
-        assertThat(saved().getStatus()).isEqualTo(EOrderStatus.REFUNDED);
-        verify(inventoryClient, never()).release(anyString(), anyString(), anyInt());
+        Order s = saved();
+        assertThat(s.getStatus()).isEqualTo(EOrderStatus.REFUNDED);
+        assertThat(Instructions.stock(s)).isEmpty();
+        assertThat(Instructions.money(s)).extracting(SettlementRequested::action).containsExactly(Action.REFUND_ALL);
     }
 
     @Test
     void forceRefundBeforeShippingRestocks() {
         order.setStatus(EOrderStatus.PROCESSING);
         service.applyIntervention("o-1", intervention("FORCE_REFUND", null, "Seller unavailable"));
-        verify(inventoryClient).release("seller-1", "p-1", 2);
+        assertRestocks(saved(), "cancel:o-1");
+    }
+
+    private static void assertRestocks(Order o, String operation) {
+        assertThat(Instructions.stock(o)).singleElement().satisfies(r -> {
+            assertThat(r.operationId()).isEqualTo(operation);
+            assertThat(r.sellerId()).isEqualTo("seller-1");
+            assertThat(r.lines()).containsExactly(new com.wovely.common.events.StockReleaseRequested.Line("p-1", 2));
+        });
     }
 
     @Test
@@ -169,7 +161,7 @@ class OrderServiceTest {
         OrderDTO dto = service.updateOrderStatus("o-1", EOrderStatus.CANCELLED, "again", null, Actor.BUYER);
         assertThat(dto.getStatus()).isEqualTo(EOrderStatus.CANCELLED);
         verify(orderRepository, never()).save(any());
-        verify(inventoryClient, never()).release(anyString(), anyString(), anyInt());
+        assertThat(order.getOutbox()).isEmpty();
     }
 
     @Test
@@ -319,18 +311,56 @@ class OrderServiceTest {
         org.assertj.core.api.Assertions.assertThat(o.getStatus()).isEqualTo(EOrderStatus.SHIPPED);
     }
 
-    // ---------------------------------------------------------------- 3.7 wallet hooks
+    // ---------------------------------------------------------------- 8.4 money and stock travel with the order
 
     @Test
     void cancelRefundsAndCompletePaysOut() {
         var cancel = com.wovely.wovely.support.Orders.order("o-c", "buyer-1", "seller-1", EOrderStatus.PENDING);
         service.transition(cancel, EOrderStatus.CANCELLED, OrderStatusPolicy.Actor.BUYER, "no");
-        verify(walletService).refundRemaining(cancel);
+        assertThat(Instructions.money(cancel)).singleElement().satisfies(m -> {
+            assertThat(m.action()).isEqualTo(Action.REFUND_ALL);
+            assertThat(m.operationKey()).isEqualTo("refund:o-c");
+            assertThat(m.orderId()).isEqualTo("o-c");
+        });
+        assertRestocks(cancel, "cancel:o-c");
 
         var done = com.wovely.wovely.support.Orders.order("o-d", "buyer-1", "seller-1", EOrderStatus.DELIVERED);
         service.transition(done, EOrderStatus.COMPLETED, OrderStatusPolicy.Actor.BUYER, null);
-        verify(walletService).releaseToSeller(done);
-        verify(walletService, never()).refundRemaining(done);
+        assertThat(Instructions.money(done)).singleElement().satisfies(m -> {
+            assertThat(m.action()).isEqualTo(Action.RELEASE);
+            assertThat(m.operationKey()).isEqualTo("release:o-d");
+        });
+        org.mockito.Mockito.verifyNoInteractions(payments, inventoryClient);
+    }
+
+    @Test
+    void ordersThatWereNotPaidThroughTheWalletMoveNoMoney() {
+        order.setStatus(EOrderStatus.PENDING);
+        order.setPaidCents(null);
+        service.transition(order, EOrderStatus.CANCELLED, Actor.ADMIN, "manual sale");
+        assertThat(Instructions.money(order)).isEmpty();
+        assertRestocks(order, "cancel:o-1");
+    }
+
+    /** The stock was changed, then payments refuses or somebody else was faster: everything goes back. */
+    @Test
+    void anEditThatCannotBePaidOrSavedGivesTheStockBack() {
+        order.setStatus(EOrderStatus.PENDING);
+        doThrow(ApiException.conflict("Insufficient wallet balance")).when(orderHolds).matchTotal(any());
+        assertThatThrownBy(() -> service.updateOrderPreProcessing("o-1", items(new CreateOrderRequest.Item("p-1", 5))))
+            .hasMessageContaining("Insufficient");
+        verify(inventoryClient).reserve("seller-1", "p-1", 3);
+        verify(inventoryClient).release("seller-1", "p-1", 3);
+        verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    void anEditOfAnOrderThatJustChangedTouchesNothing() {
+        order.setStatus(EOrderStatus.PENDING);
+        doThrow(new org.springframework.dao.OptimisticLockingFailureException("changed")).when(orderHolds).begin(any());
+        assertThatThrownBy(() -> service.updateOrderPreProcessing("o-1", items(new CreateOrderRequest.Item("p-1", 5))))
+            .isInstanceOf(org.springframework.dao.OptimisticLockingFailureException.class);
+        org.mockito.Mockito.verifyNoInteractions(inventoryClient);
     }
 
     @Test
@@ -371,7 +401,7 @@ class OrderServiceTest {
 
         assertThatThrownBy(() -> service.createOrder(request, buyer)).isInstanceOf(ApiException.class)
             .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
-        verify(inventoryClient, never()).reserve(anyString(), anyString(), anyInt());
+        org.mockito.Mockito.verifyNoInteractions(inventoryClient, payments);
         verify(addressService, never()).resolveForCheckout(any(), any(), any());
     }
 
@@ -414,13 +444,6 @@ class OrderServiceTest {
 
     @Test
     void successfulCheckoutCountsSuccess() {
-        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> {
-            Order o = inv.getArgument(0);
-            if (o.getId() == null) {
-                o.setId("o-new");
-            }
-            return o;
-        });
         service.createOrder(checkoutOf("p-1"), verifiedBuyer());
         assertOnlyOutcome("success");
     }
@@ -428,17 +451,18 @@ class OrderServiceTest {
     @Test
     void stockOutOnSecondLineCountsOnce() {
         doThrow(ApiException.conflict("Insufficient stock for product p-2")).when(inventoryClient)
-                .reserve("seller-1", "p-2", 1);
+                .reserve(eq("seller-1"), eq("p-2"), eq(1), anyString());
 
         assertThatThrownBy(() -> service.createOrder(checkoutOf("p-1", "p-2"), verifiedBuyer()))
                 .isInstanceOf(ApiException.class).extracting("status").isEqualTo(HttpStatus.CONFLICT);
         assertOnlyOutcome("out_of_stock");
-        verify(inventoryClient).release("seller-1", "p-1", 1); // compensation still runs
+        verify(inventoryClient).undo(eq("seller-1"), eq("p-1"), anyString()); // compensation still runs
     }
 
     @Test
     void walletDeclineCountsInsufficientFunds() {
-        doThrow(ApiException.conflict("Insufficient wallet balance")).when(walletService).chargeOrder(any(Order.class));
+        doThrow(ApiException.conflict("Insufficient wallet balance")).when(payments)
+                .hold(any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyLong());
 
         assertThatThrownBy(() -> service.createOrder(checkoutOf("p-1"), verifiedBuyer()))
                 .isInstanceOf(ApiException.class).extracting("status").isEqualTo(HttpStatus.CONFLICT);
@@ -459,10 +483,42 @@ class OrderServiceTest {
     @Test
     void inventoryOutageCountsError() {
         doThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Inventory service unavailable")).when(inventoryClient)
-                .reserve(anyString(), anyString(), anyInt());
+                .reserve(anyString(), anyString(), anyInt(), anyString());
 
         assertThatThrownBy(() -> service.createOrder(checkoutOf("p-1"), verifiedBuyer()))
                 .isInstanceOf(ApiException.class);
         assertOnlyOutcome("error");
+    }
+
+    // ---------------------------------------------------------------- 10.3 timers
+
+    @Test
+    void timerCancelsAsSystemWithRestockRefundAndOneAuditEntry() {
+        order.setStatus(EOrderStatus.PENDING);
+
+        service.applyTimer(order, EOrderStatus.CANCELLED, "Too late");
+
+        Order s = saved();
+        assertThat(s.getStatus()).isEqualTo(EOrderStatus.CANCELLED);
+        assertThat(s.getCancellationReason()).isEqualTo("Too late");
+        assertThat(s.getStatusHistory()).last().satisfies(c -> {
+            assertThat(c.actorRole()).isEqualTo("SYSTEM");
+            assertThat(c.actorId()).isEqualTo("system");
+        });
+        assertRestocks(s, "cancel:o-1");
+        assertThat(Instructions.money(s)).extracting(SettlementRequested::action).containsExactly(Action.REFUND_ALL);
+        verify(auditService, times(1)).record(eq("ORDER_AUTO_CANCELLED"), eq("o-1"), contains("PENDING -> CANCELLED"));
+    }
+
+    @Test
+    void timerCompletionReleasesTheEscrow() {
+        order.setStatus(EOrderStatus.DELIVERED);
+
+        service.applyTimer(order, EOrderStatus.COMPLETED, "Window closed");
+
+        assertThat(saved().getStatus()).isEqualTo(EOrderStatus.COMPLETED);
+        assertThat(Instructions.money(order)).extracting(SettlementRequested::action).containsExactly(Action.RELEASE);
+        assertThat(Instructions.stock(order)).isEmpty();
+        verify(auditService).record(eq("ORDER_AUTO_COMPLETED"), eq("o-1"), contains("DELIVERED -> COMPLETED"));
     }
 }

@@ -23,7 +23,9 @@ public interface OrderRepository extends MongoRepository<Order, String> {
     
     List<Order> findByStatus(EOrderStatus status);
     
-    List<Order> findByIsDisputedTrue();
+
+    /** Whether the dispute of this order shows this photo (PLAN.md 9.2). */
+    boolean existsByIdAndDisputeMessagesPhotosMediaId(String id, String mediaId);
 
     /** Verified purchase of a product: some received order of this buyer contains it (PLAN.md 3.3). */
     boolean existsByBuyerIdAndStatusInAndItemsProductId(String buyerId, java.util.Collection<EOrderStatus> statuses,

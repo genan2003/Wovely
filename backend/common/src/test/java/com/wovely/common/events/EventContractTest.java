@@ -47,7 +47,13 @@ class EventContractTest {
                 new Object[] { "ListingModerated", new ListingModerated("e-3", "p-1", "Pulover", "s-1", "REJECTED",
                         "Blurry photos", now) },
                 new Object[] { "PenaltyApplied", new PenaltyApplied("e-4", "u-1", "STATUS", "SUSPENDED", 1, now, now) },
-                new Object[] { "MessageSent", new MessageSent("e-5", "m-1", "b-1", "ana", "s-1", "p-1", "Hello", now) });
+                new Object[] { "MessageSent", new MessageSent("e-5", "m-1", "b-1", "ana", "s-1", "p-1", "Hello", now) },
+                new Object[] { "SettlementRequested", new SettlementRequested("e-6", "return:r-1", "o-1",
+                        SettlementRequested.Action.REFUND_AMOUNT, 2000L, now) },
+                new Object[] { "StockReleaseRequested", new StockReleaseRequested("e-7", "cancel:o-1", "s-1",
+                        List.of(new StockReleaseRequested.Line("p-1", 2)), now) },
+                new Object[] { "DisputeChanged", new DisputeChanged("e-8", "o-1", "ORD-1", "b-1", "s-1", DisputeChanged.Kind.DECIDED,
+                        "SPLIT", "ADMIN", "a-1", now, 500L, now) });
     }
 
     @SuppressWarnings("unchecked")

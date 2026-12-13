@@ -4,6 +4,7 @@ import { DatePipe, DecimalPipe, TitleCasePipe, SlicePipe, NgOptimizedImage } fro
 import { RouterLink, ActivatedRoute, Router } from '@angular/router';
 import { CartService, CartGroup } from '../../services/cart.service';
 import { OrderService } from '../../services/order.service';
+import { isUnanswered } from '../../services/idempotent-http';
 import { AuthService } from '../../services/auth.service';
 import { FavoriteService } from '../../services/favorite.service';
 import { ReturnItem, ReturnService, ReturnRequest } from '../../services/return.service';
@@ -23,10 +24,11 @@ import { returnableOrders } from '../../models/order-returns';
 import { DeliveryOptionService } from '../../services/delivery-option.service';
 import { ToastService } from '../../services/toast.service';
 import { OrderTimelineComponent } from '../shared/order-timeline/order-timeline.component';
+import { DisputeLinkComponent } from '../shared/dispute-link/dispute-link.component';
 
 @Component({
   selector: 'app-cart',
-  imports: [NgOptimizedImage, RouterLink, FormsModule, DatePipe, DecimalPipe, SlicePipe, TitleCasePipe, EmptyStateComponent, OrderTimelineComponent],
+  imports: [NgOptimizedImage, RouterLink, FormsModule, DatePipe, DecimalPipe, SlicePipe, TitleCasePipe, EmptyStateComponent, OrderTimelineComponent, DisputeLinkComponent],
   templateUrl: './cart.component.html',
   styleUrl: './cart.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -63,6 +65,8 @@ export class CartComponent implements OnInit {
     { id: 'returns', label: 'Returns' },
     { id: 'favourites', label: 'Favourites' },
   ];
+  /** Orders that have ended for the buyer; COMPLETED ones keep their dispute's decision within reach. */
+  public readonly pastStatuses = ['DELIVERED', 'COMPLETED', 'CANCELLED', 'REFUNDED'];
   public activeTab = signal<string>('cart');
   public title = computed(() => this.tabs.find((tab) => tab.id === this.activeTab())?.label ?? 'Cart');
   public orders = signal<Order[]>([]);
@@ -212,7 +216,9 @@ export class CartComponent implements OnInit {
         this.returnReason.set('');
         this.toast.success('Return requested.');
       },
-      error: (err: unknown) => this.toast.apiError(err, 'The return wasn’t requested. Try again.'),
+      error: (err: unknown) => this.toast.apiError(err, isUnanswered(err)
+        ? 'We lost the connection, so your return may have been requested. Try again: it won’t be opened twice.'
+        : 'The return wasn’t requested. Try again.'),
     });
   }
 
@@ -303,7 +309,7 @@ export class CartComponent implements OnInit {
 
     if (tab === 'history') {
       this.orders().forEach((o) => {
-        if (o.status === 'DELIVERED' && this.isOrderReviewed(o)) {
+        if ((o.status === 'DELIVERED' || o.status === 'COMPLETED') && this.isOrderReviewed(o)) {
           this.loadOrderReviews(o);
         }
       });
@@ -417,7 +423,9 @@ export class CartComponent implements OnInit {
         this.setTab('shipped');
       },
       error: (err: unknown) => {
-        this.toast.apiError(err, 'Your order wasn’t placed. Nothing was charged. Try again.');
+        this.toast.apiError(err, isUnanswered(err)
+          ? 'We lost the connection, so your order may have gone through. Try again: you won’t be charged twice.'
+          : 'Your order wasn’t placed. Nothing was charged. Try again.');
         this.isCheckingOut.set(false);
       },
     });

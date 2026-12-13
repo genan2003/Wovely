@@ -9,12 +9,16 @@ import java.util.ArrayList;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import com.wovely.wovely.models.Dispute;
+import com.wovely.wovely.models.DisputeMessage;
 import com.wovely.wovely.models.EDeliveryOption;
 import com.wovely.wovely.models.EOrderStatus;
 import com.wovely.wovely.models.ManualOrderRequest;
 import com.wovely.wovely.models.Order;
 import com.wovely.wovely.models.OrderItem;
+import com.wovely.wovely.models.ReturnRequest;
 import com.wovely.wovely.payload.request.OrderInterventionRequest;
+import com.wovely.wovely.payload.response.DisputeSummary;
 import com.wovely.wovely.payload.response.OrderDTO;
 import com.wovely.wovely.payload.response.OrderItemDTO;
 import com.wovely.wovely.payload.response.OrderTimelineEntryDTO;
@@ -42,12 +46,15 @@ public class OrderService {
     @Autowired
     CatalogClient catalogClient;
 
-    /** Inventory owns stock (PLAN.md 4.2): reserve at checkout/edit, release on cancel/refund/compensation. */
+    /** Inventory owns stock (PLAN.md 4.2): direct calls for edits and manual sales; checkout goes through the saga. */
     @Autowired
     com.wovely.wovely.clients.InventoryClient inventoryClient;
 
     @Autowired
     UserRepository userRepository;
+
+    @Autowired
+    com.wovely.wovely.repository.ReturnRequestRepository returnRepository;
 
     @Autowired
     OwnershipGuard ownership;
@@ -59,7 +66,10 @@ public class OrderService {
     AddressService addressService;
 
     @Autowired
-    WalletService walletService;
+    com.wovely.wovely.checkout.CheckoutSaga checkoutSaga;
+
+    @Autowired
+    OrderHoldService orderHolds;
 
     @Autowired
     CheckoutMetrics checkoutMetrics;
@@ -80,8 +90,10 @@ public class OrderService {
     /** Order visible to its buyer, its seller or an admin; 404 if missing, 403 otherwise. */
     public OrderDTO getOrderForParticipant(String id) {
         Order order = requireOrder(id);
-        ownership.requireAnyOf(order.getBuyerId(), order.getSellerId());
-        return convertToDto(order);
+        UserDetailsImpl me = ownership.requireAnyOf(order.getBuyerId(), order.getSellerId());
+        OrderDTO dto = convertToDto(order);
+        return me != null && me.getId().equals(order.getBuyerId())
+                ? dto.withDispute(disputeSummary(order, returnRepository.findByOrderId(id))) : dto;
     }
 
     /** Loads the order and checks the caller is its buyer (or an admin). */
@@ -110,7 +122,10 @@ public class OrderService {
 
     public List<OrderDTO> getOrdersByBuyerId(String buyerId) {
         List<Order> orders = orderRepository.findByBuyerId(buyerId);
-        return orders.stream().map(this::convertToDto).collect(Collectors.toList());
+        java.util.Map<String, List<ReturnRequest>> returns = returnRepository.findByBuyerId(buyerId).stream()
+                .filter(r -> r.getOrderId() != null).collect(Collectors.groupingBy(ReturnRequest::getOrderId));
+        return orders.stream().map(o -> convertToDto(o)
+                .withDispute(disputeSummary(o, returns.getOrDefault(o.getId(), List.of())))).collect(Collectors.toList());
     }
 
     public List<OrderDTO> getOrdersBySellerId(String sellerId) {
@@ -129,7 +144,7 @@ public class OrderService {
     }
 
     public List<OrderDTO> getDisputedOrders() {
-        List<Order> orders = orderRepository.findByIsDisputedTrue();
+        List<Order> orders = orderRepository.findByStatus(EOrderStatus.DISPUTED);
         return orders.stream().map(this::convertToDto).collect(Collectors.toList());
     }
 
@@ -141,6 +156,9 @@ public class OrderService {
         Order order = requireOrder(id);
         EOrderStatus before = order.getStatus();
         String action = request.getAction() == null ? "" : request.getAction();
+        if (before == EOrderStatus.DISPUTED) {
+            throw ApiException.conflict("Decide the dispute instead");
+        }
         String reason = request.getReason();
         switch (action) {
             case "UPDATE_STATUS" -> {
@@ -156,22 +174,6 @@ public class OrderService {
                     throw ApiException.badRequest("trackingNumber is required");
                 }
                 order.setTrackingNumber(request.getTrackingNumber().trim());
-            }
-            case "MARK_DISPUTED" -> {
-                transition(order, EOrderStatus.DISPUTED, Actor.ADMIN, reason);
-                order.setIsDisputed(true);
-                order.setDisputeReason(reason);
-            }
-            case "RESOLVE_DISPUTE" -> {
-                if (!Boolean.TRUE.equals(order.getIsDisputed()) && order.getStatus() != EOrderStatus.DISPUTED) {
-                    throw ApiException.conflict("Order is not disputed");
-                }
-                if (request.getNewStatus() == null) {
-                    throw ApiException.badRequest("newStatus is required to resolve a dispute");
-                }
-                transition(order, request.getNewStatus(), Actor.ADMIN, reason);
-                order.setIsDisputed(false);
-                order.setDisputeReason(null);
             }
             default -> throw ApiException.badRequest("Unknown action: " + action);
         }
@@ -216,16 +218,29 @@ public class OrderService {
         return convertToDto(saved);
     }
 
-    /** Applies a status change to {@code order} in memory (no save): policy check, reasons, auto-restock. */
+    /**
+     * Applies a status change to {@code order} in memory (no save): policy check, reasons, and what should happen to its
+     * stock and money. That part is only written into the order's outbox (PLAN.md 8.4), so it happens if and only if the
+     * caller's save succeeds.
+     */
     void transition(Order order, EOrderStatus to, Actor actor, String reason) {
         EOrderStatus from = order.getStatus();
-        if (!OrderStatusPolicy.isAllowed(from, to, actor)) {
+        if (from == EOrderStatus.DISPUTED && actor == Actor.ADMIN) {
+            throw ApiException.conflict("Decide the dispute instead");
+        }
+        if (from == EOrderStatus.DISPUTED || to == EOrderStatus.DISPUTED || !OrderStatusPolicy.isAllowed(from, to, actor)) {
             throw ApiException.conflict("Cannot change order status from " + from + " to " + to);
         }
         if (to == EOrderStatus.SHIPPED && actor == Actor.SELLER
                 && (order.getTrackingNumber() == null || order.getTrackingNumber().isBlank())) {
             throw ApiException.conflict("Generate a shipping label (or get a tracking number) before shipping");
         }
+        changeStatus(order, to, actor, reason);
+    }
+
+    /** {@link #transition} without its rules, for {@link DisputeService}, which has its own. */
+    void changeStatus(Order order, EOrderStatus to, Actor actor, String reason) {
+        EOrderStatus from = order.getStatus();
         Date now = new Date();
         order.setStatus(to);
         order.recordStatusChange(change(from, to, now, actor, reason)); // same save as the status (PLAN.md 7.1)
@@ -238,13 +253,23 @@ public class OrderService {
             order.setRefundReason(reason);
         }
         if (OrderStatusPolicy.restocksOn(from, to)) {
-            restoreStockForOrder(order);
+            SettlementInstructions.releaseStock(order, "cancel:" + order.getId(), java.util.Arrays.asList(order.getItems()));
         }
         if (to == EOrderStatus.CANCELLED || to == EOrderStatus.REFUNDED) {
-            walletService.refundRemaining(order);
+            SettlementInstructions.refundAll(order);
         } else if (to == EOrderStatus.COMPLETED) {
-            walletService.releaseToSeller(order);
+            SettlementInstructions.release(order);
         }
+    }
+
+    /** Status change by an order timer (PLAN.md 10.3): same policy, stock and wallet effects as a person's. */
+    void applyTimer(Order order, EOrderStatus to, String reason) {
+        EOrderStatus before = order.getStatus();
+        transition(order, to, Actor.SYSTEM, reason);
+        order.setUpdatedAt(new Date());
+        orderRepository.save(order);
+        auditService.record(to == EOrderStatus.CANCELLED ? "ORDER_AUTO_CANCELLED" : "ORDER_AUTO_COMPLETED",
+                order.getId(), before + " -> " + to + ", Reason: " + reason);
     }
 
     /** Request decimal → cents; a third decimal is a 400, never silently rounded (PLAN.md 7.5). */
@@ -270,17 +295,6 @@ public class OrderService {
 
     private void restockInServices(String sellerId, String productId, int quantity) {
         inventoryClient.release(sellerId, productId, quantity);
-    }
-
-    /**
-     * Restores stock for all items in an order (Auto-Restock on Cancellation/Refund).
-     */
-    private void restoreStockForOrder(Order order) {
-        if (order.getItems() == null) return;
-
-        for (OrderItem item : order.getItems()) {
-            restockInServices(order.getSellerId(), item.getProductId(), item.getQuantity());
-        }
     }
 
     /**
@@ -390,6 +404,7 @@ public class OrderService {
 
         Order order = new Order();
         Date now = new Date();
+        order.setId(new org.bson.types.ObjectId().toHexString()); // stock and money are reserved under it
         order.setBuyerId(buyer.getId());
         order.setBuyerName(buyer.getUsername());
         order.setSellerId(sellerId);
@@ -411,36 +426,15 @@ public class OrderService {
         order.recordStatusChange(change(null, EOrderStatus.PENDING, now, Actor.BUYER, null)); // + OrderStatusChanged
         order.setUpdatedAt(now);
 
-        // Deduct stock first; compensate already-deducted lines if any line fails
-        List<OrderItem> reduced = new ArrayList<>();
-        try {
-            phase[0] = CheckoutMetrics.Phase.RESERVING_STOCK;
-            for (OrderItem item : order.getItems()) {
-                reduceStockInServices(sellerId, item.getProductId(), item.getQuantity());
-                reduced.add(item);
-            }
-            // Need the id for the ledger line: save first, then charge; undo both if the buyer can't pay.
-            order = orderRepository.save(order);
-            phase[0] = CheckoutMetrics.Phase.PAYING;
-            try {
-                walletService.chargeOrder(order);
-            } catch (RuntimeException payment) {
-                orderRepository.delete(order);
-                throw payment;
-            }
-        } catch (RuntimeException e) {
-            for (OrderItem item : reduced) {
-                restockInServices(sellerId, item.getProductId(), item.getQuantity());
-            }
-            throw e;
-        }
-        return convertToDto(orderRepository.save(order));
+        // Stock, money, then the order itself: all or nothing (PLAN.md 8.4)
+        return convertToDto(checkoutSaga.place(order, p -> phase[0] = p));
     }
 
     /**
      * Seller edit before processing (PLAN.md 2.5): replaces the item list and/or address,
      * reconciling stock per product (increase → deduct, decrease/removal → restock) and recomputing
-     * the total from stored/server prices. Deductions run first and are compensated on failure.
+     * the total from stored/server prices. Deductions run first and are compensated on failure. The money held for the
+     * order follows its total (PLAN.md 8.4).
      */
     public OrderDTO updateOrderPreProcessing(String orderId, UpdateOrderRequest request) {
         Order order = requireOrder(orderId);
@@ -451,23 +445,28 @@ public class OrderService {
             throw ApiException.conflict("Order is locked: a shipping label was already generated for it");
         }
         List<String> changes = new ArrayList<>();
-        if (request.getItems() != null) {
-            List<CreateOrderRequest.Item> previous = java.util.Arrays.stream(order.getItems())
-                    .map(i -> new CreateOrderRequest.Item(i.getProductId(), i.getQuantity())).toList();
-            changes.add(reconcileItems(order, request.getItems()));
-            try {
-                walletService.settleEdit(order);
-            } catch (RuntimeException e) {
-                reconcileItems(order, previous); // put the stock back as it was
-                throw e;
-            }
-        }
         if (request.getShippingAddress() != null && !request.getShippingAddress().equals(order.getShippingAddress())) {
             order.setShippingAddress(request.getShippingAddress());
             changes.add("shippingAddress updated");
         }
         order.setUpdatedAt(new Date());
-        Order saved = orderRepository.save(order);
+        Order saved;
+        if (request.getItems() == null) {
+            saved = orderRepository.save(order);
+        } else {
+            List<CreateOrderRequest.Item> previous = java.util.Arrays.stream(order.getItems())
+                    .map(i -> new CreateOrderRequest.Item(i.getProductId(), i.getQuantity())).toList();
+            orderHolds.begin(order);
+            changes.add(reconcileItems(order, request.getItems()));
+            try {
+                orderHolds.matchTotal(order);
+                order.setEditPendingSince(null);
+                saved = orderRepository.save(order);
+            } catch (RuntimeException e) {
+                reconcileItems(order, previous); // put the stock back as it was; the hold is repaired by OrderHoldService
+                throw e;
+            }
+        }
         if (!changes.isEmpty()) {
             auditService.record("ORDER_EDIT", orderId, String.join("; ", changes));
         }
@@ -599,8 +598,8 @@ public class OrderService {
             order.getRefundReason(),
             order.getCancellationReason(),
             order.getAdminNotes(),
-            order.getIsDisputed(),
-            order.getDisputeReason(),
+            order.getDispute() != null && order.getDispute().isActive(),
+            disputeText(order),
             order.getEcoShippingLabel(),
             order.getEstimatedDeliveryDays(),
             order.isReviewed()
@@ -610,6 +609,28 @@ public class OrderService {
          .withReturnWindow(order.getDeliveredAt(), order.getReturnDeadline())
          .withDelivery(order.getDeliveryOption(), order.getDeliveryFeeCents())
          .withEditable(OrderStatusPolicy.isEditable(order))
+         .withDispute(disputeSummary(order, null))
          .withTimeline(order.timeline().stream().map(OrderTimelineEntryDTO::of).toList());
+    }
+
+    /** What the latest opening of an active dispute says: older clients show it as "dispute reason". */
+    private static String disputeText(Order order) {
+        Dispute d = order.getDispute();
+        return d == null || !d.isActive() ? null : d.getMessages().stream()
+                .filter(m -> !m.at().before(d.getOpenedAt())).map(DisputeMessage::text).findFirst().orElse(null);
+    }
+
+    /** @param returns the order's returns, for the buyer, who is told whether a dispute can be opened; else null */
+    private static DisputeSummary disputeSummary(Order order, List<ReturnRequest> returns) {
+        Dispute d = order.getDispute();
+        java.time.Instant now = java.time.Instant.now();
+        java.time.Instant from = returns == null ? null : DisputeRules.openableFrom(order, returns, now);
+        List<com.wovely.wovely.models.EDisputeReason> reasons = returns == null ? null : DisputeRules.openableReasons(order, returns, now);
+        if (d == null && returns == null) {
+            return null;
+        }
+        return new DisputeSummary(d == null ? null : d.getState(), d == null ? null : d.getReason(),
+                d == null ? null : d.getRespondBy(), d == null ? null : com.wovely.common.money.Money.toDecimal(d.getRefundCents()),
+                reasons == null ? null : !reasons.isEmpty(), from, reasons);
     }
 }

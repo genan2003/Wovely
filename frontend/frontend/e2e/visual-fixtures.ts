@@ -50,6 +50,45 @@ export const inventoryItems = catalog.map((p, i) => ({
   status: (['APPROVED', 'NEEDS_CHANGES', 'APPROVED', 'PENDING', 'APPROVED', 'APPROVED'] as const)[i],
 }));
 
+/**
+ * Disputes (PLAN.md 9.2), one per situation: d-open waits for the seller, d-review for an admin, d-split was decided. `/orders/d-new`
+ * has none yet. The viewer follows from who is signed in, like on the server.
+ */
+export const disputeOrders = (['d-open', 'd-review', 'd-split', 'd-new'] as const).map((id, i) => ({
+  ...orders[2], id, orderNumber: `WV-30${i}`, status: ['DISPUTED', 'DISPUTED', 'COMPLETED', 'DELIVERED'][i], totalAmount: 45,
+  dispute: {
+    state: ['OPEN', 'UNDER_REVIEW', 'SPLIT', null][i], reason: id === 'd-new' ? null : 'NOT_AS_DESCRIBED', respondBy: '2026-12-17T12:20:00Z',
+    refundAmount: id === 'd-split' ? 12.5 : null, canOpen: id === 'd-new', openableFrom: null,
+    reasons: id === 'd-new' ? ['NOT_RECEIVED', 'NOT_AS_DESCRIBED'] : [],
+  },
+}));
+
+export function disputeFor(id: string, viewer: 'BUYER' | 'SELLER' | 'ADMIN') {
+  const order = disputeOrders.find((o) => o.id === id);
+  if (!order?.dispute.state) return null;
+  const state = order.dispute.state;
+  const actions = state === 'SPLIT' ? [] : {
+    BUYER: ['MESSAGE', 'WITHDRAW'],
+    SELLER: ['MESSAGE', 'REFUND', ...(state === 'OPEN' ? ['CONTEST'] : [])],
+    ADMIN: ['MESSAGE', ...(state === 'UNDER_REVIEW' ? ['DECIDE'] : [])],
+  }[viewer];
+  return {
+    viewer, orderId: id, orderNumber: order.orderNumber, buyerName: 'Mara Ionescu', sellerName: 'Ana Pop', state, reason: 'NOT_AS_DESCRIBED',
+    openedBy: 'BUYER', openedAt: '2026-12-14T12:20:00Z', respondBy: '2026-12-17T12:20:00Z', sellerSilent: false,
+    messages: [
+      { author: 'BUYER', authorName: 'Mara Ionescu', at: '2026-12-14T12:20:00Z', photos: [photo('e-1', 'The basket next to a ruler'), photo('e-2', 'The loose handle')],
+        text: 'The basket is 20 cm wide. The listing says 30.\nThe handle is loose too.' },
+      ...(state === 'OPEN' ? [] : [
+        { author: 'SELLER', authorName: 'Ana Pop', at: '2026-12-15T09:05:00Z', photos: [photo('e-3', 'The label with the size')], text: 'The size is on the label and in the listing. The handle was fine when I packed it.' },
+        { author: 'ADMIN', authorName: 'Wovely', at: '2026-12-15T11:40:00Z', photos: [], text: 'Mara, could you add a photo of the label you received?' },
+      ]),
+    ],
+    decidedAt: state === 'SPLIT' ? '2026-12-16T10:00:00Z' : null, refundAmount: order.dispute.refundAmount, refundCents: state === 'SPLIT' ? 1250 : null,
+    explanation: state === 'SPLIT' ? 'The size was in the listing, but the handle arrived damaged. Mara gets part of the price back for the repair.' : null,
+    refundableAmount: 45, refundableCents: 4500, actions,
+  };
+}
+
 export type Persona = 'guest' | 'buyer' | 'seller' | 'admin';
 
 const roles: Record<Exclude<Persona, 'guest'>, string[]> = {
@@ -78,9 +117,18 @@ export const mainScreens: [string, string, Persona][] = [
   ['admin approvals', '/admin', 'admin'],
   ['admin users', '/admin?tab=users', 'admin'],
   ['admin orders', '/admin?tab=orders', 'admin'],
+  ['report a problem', '/orders/d-new/dispute', 'buyer'],
+  ['dispute, buyer', '/orders/d-open/dispute', 'buyer'],
+  ['dispute, seller', '/orders/d-open/dispute', 'seller'],
+  ['dispute, admin', '/orders/d-review/dispute', 'admin'],
+  ['dispute, decided', '/orders/d-split/dispute', 'buyer'],
+  ['admin disputes', '/admin?tab=disputes', 'admin'],
 ];
 
+const personas = new WeakMap<Page, Persona>();
+
 export async function signIn(page: Page, persona: Persona): Promise<void> {
+  personas.set(page, persona);
   if (persona === 'guest') return;
   const id = persona === 'seller' ? 's-1' : `${persona}-1`;
   await restoreSession(page, { id, username: id, roles: roles[persona], accessToken: 'e2e' });
@@ -93,7 +141,7 @@ export const inbox = [
 ];
 export const notificationPreferences = {
   language: 'en', chatDigest: true, lockedEmail: ['ACCOUNT'],
-  channels: { ORDER_UPDATE: ['EMAIL', 'IN_APP'], RETURN_UPDATE: ['EMAIL', 'IN_APP'], LISTING_MODERATION: ['EMAIL', 'IN_APP'], ACCOUNT: ['EMAIL', 'IN_APP'], CHAT: ['IN_APP'] },
+  channels: { ORDER_UPDATE: ['EMAIL', 'IN_APP'], RETURN_UPDATE: ['EMAIL', 'IN_APP'], DISPUTE_UPDATE: ['EMAIL', 'IN_APP'], LISTING_MODERATION: ['EMAIL', 'IN_APP'], ACCOUNT: ['EMAIL', 'IN_APP'], CHAT: ['IN_APP'] },
 };
 
 /** An SSE response that sends `events` and ends (the SPA reconnects later, with back-off). */
@@ -128,6 +176,7 @@ export async function mockShop(page: Page): Promise<void> {
     [/^\/api\/orders\/buyer\//, orders],
     [/^\/api\/seller\/orders\/seller\//, { orders, totalOrders: orders.length }],
     [/^\/api\/admin\/orders$/, orders],
+    [/^\/api\/admin\/disputes$/, { disputes: [disputeFor('d-review', 'ADMIN'), disputeFor('d-open', 'ADMIN')], total: 2, waiting: 1 }],
     [/^\/api\/admin\/users$/, [{ id: 'u1', username: 'anapop', fullName: 'Ana Pop', email: 'ana@wovely.test', roles: ['ROLE_SELLER'], strikes: 1, accountStatus: 'ACTIVE' }]],
     [/^\/api\/wallet$/, { balanceCents: 25000, balance: 250, currency: 'RON' }],
     [/^\/api\/user\/addresses$/, [{ id: 'home', label: 'Home', recipientName: 'Mara Ionescu', street: 'Str. Florilor 3', city: 'Sibiu', postalCode: '550000', country: 'Romania', default: true }]],
@@ -143,6 +192,12 @@ export async function mockShop(page: Page): Promise<void> {
     if (auth) return auth;
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/notifications/stream') return sse(route, [{ event: 'unread', data: { count: 1 } }]);
+    const disputed = /^\/api\/orders\/(d-\w+)(\/dispute)?$/.exec(path);
+    if (disputed && route.request().method() === 'GET') {
+      const viewer = personas.get(page) === 'seller' ? 'SELLER' : personas.get(page) === 'admin' ? 'ADMIN' : 'BUYER';
+      const json = disputed[2] ? disputeFor(disputed[1], viewer) : disputeOrders.find((o) => o.id === disputed[1]);
+      return json ? route.fulfill({ json }) : route.fulfill({ status: 404, json: { message: 'This order has no dispute' } });
+    }
     const match = routes.find(([pattern]) => pattern.test(path));
     return route.fulfill({ json: match ? match[1] : [] });
   });

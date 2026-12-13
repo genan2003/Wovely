@@ -33,6 +33,11 @@ describe('ToastService', () => {
     expect(toast.toasts()).toEqual([]);
   });
 
+  it('ignores the browser’s own text when no server answered', () => {
+    const offline = new HttpErrorResponse({ status: 0, error: new TypeError('Failed to fetch') });
+    expect(apiErrorMessage(offline, 'fallback')).toBe('fallback');
+  });
+
   it('prefers the server message over the fallback', () => {
     const withMessage = new HttpErrorResponse({ status: 409, error: { message: 'Only 2 left' } });
     const withoutMessage = new HttpErrorResponse({ status: 500 });

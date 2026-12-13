@@ -37,10 +37,12 @@ import com.wovely.wovely.support.TestTokens;
 class SellerOrderControllerTest extends SecuredWebMvcTest {
 
     @MockitoBean OrderRepository orderRepository;
+    @MockitoBean com.wovely.wovely.repository.ReturnRequestRepository returnRepository;
     @MockitoBean AuditLogRepository auditLogRepository;
     @MockitoBean CatalogClient catalogClient;
     @MockitoBean com.wovely.wovely.clients.InventoryClient inventoryClient;
-    @MockitoBean com.wovely.wovely.services.WalletService walletService;
+    @MockitoBean com.wovely.wovely.checkout.CheckoutSaga checkoutSaga;
+    @MockitoBean com.wovely.wovely.services.OrderHoldService orderHolds;
     @MockitoBean EcoCarrierService ecoCarrierService;
 
     @BeforeEach

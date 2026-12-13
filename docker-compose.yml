@@ -253,15 +253,62 @@ services:
       NOTIFICATIONS_INTERNAL_URL: http://notifications:8086/internal
       # Refresh-token cookie (PLAN.md 11.2); false only for plain-HTTP hosts other than localhost
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-true}
+      # Order timers (PLAN.md 10.3)
+      ORDER_PENDING_EXPIRY: ${ORDER_PENDING_EXPIRY:-PT48H}
+      ORDER_TIMERS_INTERVAL: ${ORDER_TIMERS_INTERVAL:-PT5M}
+      # Disputes (PLAN.md 9.2): time a seller has to answer
+      DISPUTE_RESPONSE_TIME: ${DISPUTE_RESPONSE_TIME:-PT72H}
+      # Idempotency keys for checkout and returns (PLAN.md 10.4, ADR 0017)
+      REDIS_HOST: redis
+      # Holds at checkout; at the first start the old wallets are moved there (PLAN.md 8.4, ADR 0010)
+      PAYMENTS_INTERNAL_URL: http://payments:8087/internal/payments
     healthcheck:
       <<: *actuator-health
       test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health | grep -q UP"]
     depends_on:
       wp2-project: { condition: service_healthy }
+      redis: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
       products: { condition: service_healthy }
       inventory: { condition: service_healthy }
       media: { condition: service_healthy }
+      payments: { condition: service_healthy }
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- payments (PLAN.md 8.4, ADR 0010)
+  postgres:
+    image: postgres:18.7-alpine
+    container_name: wovely-postgres
+    environment:
+      POSTGRES_DB: payments
+      POSTGRES_USER: payments
+      POSTGRES_PASSWORD: ${PAYMENTS_DB_PASSWORD:?Set PAYMENTS_DB_PASSWORD in .env (see .env.example)}
+    volumes:
+      - postgres_data:/var/lib/postgresql   # PostgreSQL 18 images keep the data in a versioned folder below this
+    healthcheck:
+      # -h: over TCP, so it stays unhealthy while the image runs its init scripts on the local socket only
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "payments", "-d", "payments"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  # The only owner of wallet money. A new ledger is closed until core has handed over the old MongoDB wallets
+  payments:
+    build: { context: ./backend, args: { SERVICE: payments } }
+    container_name: wovely-payments
+    ports:
+      - "127.0.0.1:8087:8087"
+    environment:
+      <<: [*backend-env, *rabbit-env]
+      PAYMENTS_DB_URL: jdbc:postgresql://postgres:5432/payments
+      PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:?Set PAYMENTS_DB_PASSWORD in .env (see .env.example)}
+    healthcheck:
+      <<: *actuator-health
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8087/actuator/health | grep -q UP"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
     restart: unless-stopped
 
   # SMTP sink for dev/CI (PLAN.md 8.3, ADR 0009): catches every email; web UI on http://localhost:8025
@@ -323,6 +370,7 @@ services:
       MEDIA_URL: http://media:8084
       SEARCH_URL: http://search:8085
       NOTIFICATIONS_URL: http://notifications:8086
+      PAYMENTS_URL: http://payments:8087
       # Observability (PLAN.md 10.1): the gateway doesn't use wovely-common, so it takes an explicit switch
       OTEL_EXPORT_ENABLED: ${OTEL_EXPORT_ENABLED:-false}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
@@ -446,6 +494,7 @@ services:
 
 volumes:
   mongodb_data:
+  postgres_data:
   rabbitmq_data:
   garage_meta:
   garage_data:

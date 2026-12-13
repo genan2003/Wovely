@@ -1,6 +1,9 @@
 # Local development only: publishes the infrastructure ports so services can run on the host.
-#   make infra   starts MongoDB, Redis, RabbitMQ, Garage, imgproxy, OpenSearch, vision and Mailpit with these ports on 127.0.0.1
+#   make infra   starts MongoDB, PostgreSQL, Redis, RabbitMQ, Garage, imgproxy, OpenSearch, vision and Mailpit with these ports on 127.0.0.1
 services:
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"   # payments on the host (PAYMENTS_DB_URL default)
   redis:
     ports:
       - "127.0.0.1:6379:6379"

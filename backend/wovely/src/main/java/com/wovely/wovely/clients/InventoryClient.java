@@ -25,7 +25,7 @@ import com.wovely.common.error.ApiException;
  * Typed client for inventory, the owner of stock (PLAN.md 4.2 / 4.7).
  * <ul>
  *   <li>{@link #reserve}: atomic deduction at checkout / order edit; 409 is passed on as is.</li>
- *   <li>{@link #release}: gives stock back (cancel, refund, return, compensation). It must not be lost,
+ *   <li>{@link #release}: gives stock back (order edits, manual sales). It must not be lost,
  *       so if inventory can't be reached the release is stored in {@code stock_release_retries} and
  *       replayed by {@link #retryPendingReleases()} until it succeeds.</li>
  * </ul>
@@ -59,14 +59,37 @@ public class InventoryClient {
     }
 
     public void reserve(String sellerId, String productId, int quantity) {
+        reserve(sellerId, productId, Map.of("sellerId", sellerId, "quantity", quantity));
+    }
+
+    /**
+     * A reservation that can be repeated or {@link #undo undone} by its {@code operationId} (PLAN.md 8.4). After a 503
+     * nobody knows whether the stock was taken: undo it.
+     */
+    public void reserve(String sellerId, String productId, int quantity, String operationId) {
+        reserve(sellerId, productId, Map.of("sellerId", sellerId, "quantity", quantity, "operationId", operationId));
+    }
+
+    private void reserve(String sellerId, String productId, Map<String, Object> request) {
         try {
-            rest.postForEntity(base + "/reserve", Map.of("sellerId", sellerId, "quantity", quantity), Map.class, productId);
+            rest.postForEntity(base + "/reserve", request, Map.class, productId);
         } catch (HttpClientErrorException.Conflict e) {
             throw ApiException.conflict("Insufficient stock for product " + productId);
         } catch (HttpClientErrorException.NotFound e) {
             throw ApiException.badRequest("Product not available: " + productId);
         } catch (RestClientException e) {
             logger.error("Stock reservation failed for {}: {}", productId, e.getMessage());
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Inventory service unavailable");
+        }
+    }
+
+    /** Gives back what {@code operationId} reserved, if it did; throws while inventory can't confirm it. */
+    public void undo(String sellerId, String productId, String operationId) {
+        try {
+            rest.postForEntity(base + "/undo", Map.of("sellerId", sellerId, "operationId", operationId), Map.class, productId);
+        } catch (HttpClientErrorException.NotFound e) {
+            logger.debug("Nothing to undo for {}: inventory doesn't know the product", productId);
+        } catch (RestClientException e) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Inventory service unavailable");
         }
     }

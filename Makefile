@@ -34,8 +34,8 @@ down: ## Stop the stack (including the observability profile)
 logs: ## Follow logs of all services
 	docker compose logs -f
 
-infra: ## Start only MongoDB, Redis, RabbitMQ, Garage, imgproxy, OpenSearch, vision and Mailpit, with ports on 127.0.0.1, for running services on the host
-	docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --wait wp2-project redis rabbitmq garage imgproxy opensearch vision mailpit
+infra: ## Start only MongoDB, PostgreSQL, Redis, RabbitMQ, Garage, imgproxy, OpenSearch, vision and Mailpit, with ports on 127.0.0.1, for running services on the host
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --wait wp2-project postgres redis rabbitmq garage imgproxy opensearch vision mailpit
 
 test: test-backend test-frontend ## Fast tests (unit + web slice, no Docker needed)
 
@@ -71,5 +71,5 @@ diagrams: ## Render PlantUML diagrams to docs/diagrams/rendered
 
 openapi: ## Export each service's OpenAPI spec from a running stack to docs/api/ (Swagger UI: :808x/swagger-ui.html)
 	@mkdir -p docs/api
-	@for p in wovely:8081 products:8082 inventory:8083 media:8084 search:8085 notifications:8086; do n=$${p%%:*}; port=$${p##*:}; \
+	@for p in wovely:8081 products:8082 inventory:8083 media:8084 search:8085 notifications:8086 payments:8087; do n=$${p%%:*}; port=$${p##*:}; \
 	  curl -fsS http://localhost:$$port/v3/api-docs | python3 -m json.tool --sort-keys > docs/api/$$n.openapi.json && echo "docs/api/$$n.openapi.json"; done

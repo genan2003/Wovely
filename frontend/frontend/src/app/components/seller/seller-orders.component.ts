@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, signal, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, signal, inject } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { InventoryService } from '../../services/inventory.service';
@@ -9,10 +9,11 @@ import { Order, OrderItem } from '../../models/order.model';
 import { DialogService } from '../../services/dialog.service';
 import { ToastService } from '../../services/toast.service';
 import { OrderTimelineComponent } from '../shared/order-timeline/order-timeline.component';
+import { DisputeLinkComponent } from '../shared/dispute-link/dispute-link.component';
 
 @Component({
   selector: 'app-seller-orders',
-  imports: [FormsModule, DecimalPipe, DatePipe, OrderTimelineComponent],
+  imports: [FormsModule, DecimalPipe, DatePipe, OrderTimelineComponent, DisputeLinkComponent],
   templateUrl: './seller-orders.component.html',
   styleUrls: ['./seller-orders.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -28,6 +29,10 @@ export class SellerOrdersComponent implements OnInit {
   /** Orders whose status timeline is open (README Story 2: a clear timeline for every active order). */
   private expandedTimelines = signal<ReadonlySet<string>>(new Set());
   orders = signal<Order[]>([]);
+  /** PLAN.md 9.2: orders with a running dispute, and whether only those are shown. */
+  disputed = computed(() => this.orders().filter((o) => o.status === 'DISPUTED'));
+  onlyDisputed = signal(false);
+  shownOrders = computed(() => (this.onlyDisputed() && this.disputed().length ? this.disputed() : this.orders()));
   returns = signal<ReturnRequest[]>([]);
   loading = signal<boolean>(true);
   error = signal<string | null>(null);
@@ -262,6 +267,8 @@ export class SellerOrdersComponent implements OnInit {
         return 'badge-completed';
       case 'CANCELLED':
         return 'badge-cancelled';
+      case 'DISPUTED':
+        return 'badge-disputed';
       default:
         return 'badge-default';
     }

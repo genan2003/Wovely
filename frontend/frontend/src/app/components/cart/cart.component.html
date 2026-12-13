@@ -175,13 +175,13 @@
       }
     } @else if (activeTab() === 'history') {
       <div class="mt-4">
-        @if (getFilteredOrders(['DELIVERED', 'CANCELLED', 'REFUNDED']).length === 0) {
+        @if (getFilteredOrders(pastStatuses).length === 0) {
           <div class="text-center py-5 shop-card">
             <p class="mb-0">No past orders found.</p>
           </div>
         } @else {
           @for (
-            order of getFilteredOrders(['DELIVERED', 'CANCELLED', 'REFUNDED']);
+            order of getFilteredOrders(pastStatuses);
             track order.id
           ) {
             <div class="shop-card shadow-sm">
@@ -192,8 +192,8 @@
                 </div>
                 <span
                   class="badge"
-                  [class.bg-success]="order.status === 'DELIVERED'"
-                  [class.bg-secondary]="order.status !== 'DELIVERED'"
+                  [class.bg-success]="order.status === 'DELIVERED' || order.status === 'COMPLETED'"
+                  [class.bg-secondary]="order.status !== 'DELIVERED' && order.status !== 'COMPLETED'"
                 >
                   {{ order.status }}
                 </span>
@@ -230,6 +230,7 @@
                   [label]="'History of order ' + order.orderNumber"
                 />
               </details>
+              <app-dispute-link [order]="order" />
               <div class="text-end d-flex justify-content-between align-items-center mt-3">
                 @if (order.status === 'DELIVERED') {
                   @if (!isOrderReviewed(order)) {
@@ -340,6 +341,9 @@
                   @if (order.status === 'PENDING') {
                     <span class="badge rounded-pill bg-warning px-3">Pending</span>
                   }
+                  @if (order.status === 'DISPUTED') {
+                    <span class="badge badge-disputed px-3">Disputed</span>
+                  }
                 </div>
               </div>
 
@@ -371,6 +375,7 @@
                   [label]="'Progress of order ' + order.orderNumber"
                 />
               </details>
+              <app-dispute-link [order]="order" />
 
               <div class="delivery-divider"></div>
 

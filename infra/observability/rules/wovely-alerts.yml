@@ -25,3 +25,33 @@ groups:
         annotations:
           summary: "{{ $labels.service_name }} answers more than 1 % of requests with 5xx"
           description: "{{ $value | humanizePercentage }} of {{ $labels.service_name }}'s requests failed with a server error over the last 5 minutes."
+
+      # Money and stock (PLAN.md 8.4, ADR 0010)
+      - alert: CheckoutStuck
+        # Unfinished for over 10 minutes (CheckoutMetricsConfig); recovery normally needs about 3.
+        expr: max(wovely_checkout_stuck) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} checkout(s) unfinished for more than 10 minutes"
+          description: "CheckoutRecoveryJob should have finished or undone them. Buyers may have money held and stock reserved: are payments and inventory up? See the checkouts collection and core's log."
+
+      - alert: LedgerUnbalanced
+        # LedgerCheckJob, every 5 minutes; NaN (unknown) doesn't fire.
+        expr: max(wovely_ledger_imbalance) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "The payments ledger doesn't add up ({{ $value }} problem(s))"
+          description: "GET /api/admin/payments/trial-balance names the accounts and orders. Entries can't be edited: find the cause before posting a correction."
+
+      - alert: OrderInstructionDeadLettered
+        # SettlementRequested / StockReleaseRequested that payments or inventory gave up on.
+        expr: max by (queue) (rabbitmq_detailed_queue_messages{queue=~"(payments\\.settlement-requested|inventory\\.stock-release-requested)\\.dlq"}) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value }} order instruction(s) in {{ $labels.queue }}"
+          description: "A refund, payout or restock could not be applied and won't be retried. Fix the cause, then move the messages back to their queue: each is applied at most once."

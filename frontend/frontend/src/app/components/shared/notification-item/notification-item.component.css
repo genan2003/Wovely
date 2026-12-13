@@ -21,6 +21,7 @@
 .note[data-kind='ORDER_UPDATE'] { --thread: var(--wv-primary); }
 .note[data-kind='RETURN_UPDATE'] { --thread: var(--wv-rating); }
 .note[data-kind='LISTING_MODERATION'] { --thread: var(--wv-eco); }
+.note[data-kind='DISPUTE_UPDATE'],
 .note[data-kind='ACCOUNT'] { --thread: var(--wv-danger); }
 .note[data-kind='CHAT'] { --thread: var(--wv-ink-soft); }
 

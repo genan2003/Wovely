@@ -54,7 +54,9 @@ package "core service" {
     * sellerId
     items : embedded[] {productId, quantity, priceCents, …}
     * total_cents, deliveryFeeCents, refunded_cents
-    paidCents, walletRefundedCents, payoutCents
+    paidCents, refundedReturnIds, editPendingSince
+    dispute : embedded {state, reason, respondBy, previousStatus, messages[], …}
+    version (optimistic lock, PLAN 8.4)
     * status
     status_history : embedded[]\n{from, to, at, actorRole, actorId, reason}
     outbox : embedded[] OutboxEvent (PLAN 8.3)
@@ -69,18 +71,18 @@ package "core service" {
     totalCents
     outbox : embedded[] OutboxEvent
   }
-  entity wallets {
-    * _id = userId
+  entity checkouts {
+    * _id = order id
     --
-    * balanceCents
+    * state : RESERVING … DONE | FAILED
+    lines, linesTried, holdTried
+    draft : the future order, until finished
+    index (state, touchedAt)
+    finishedAt <<TTL 7 days>>
   }
-  entity wallet_transactions {
-    * _id
-    --
-    * userId
-    orderId
-    * type
-    index (userId, createdAt)
+  entity "wallets, wallet_transactions" as old_wallets {
+    read-only backup since PLAN 8.4:
+    money is in PostgreSQL (payments-ledger)
   }
   entity chat_messages {
     * _id
@@ -108,6 +110,13 @@ package "core service" {
     * adminId
     * actionType
     targetId
+  }
+  entity shedLock {
+    * _id : job name
+    --
+    * lockUntil
+    lockedAt
+    lockedBy
   }
   entity stock_release_retries {
     * _id
@@ -154,7 +163,7 @@ package "media service" {
     * _id
     --
     * ownerId <<indexed>>
-    * purpose : LISTING | REVIEW | AVATAR | CHAT | LOOKUP
+    * purpose : LISTING | REVIEW | AVATAR | CHAT | DISPUTE | LOOKUP
     * status : PENDING | READY | REJECTED | EXPIRED | DELETED
     declaredContentType, declaredSizeBytes
     objectKey : media/<id>.<ext> (Garage)
@@ -205,6 +214,7 @@ package "inventory service" {
     * stockQuantity
     priceCents
     version, outboxPending
+    recentOps : embedded[] {op, kind, quantity} (last 500)
   }
   entity inventories {
     * _id
@@ -219,11 +229,9 @@ users ||--o| notification_preferences
 notifications ||--o| email_receipts : eventId:userId
 users ||--o{ refresh_tokens
 users ||--o{ email_tokens
-users ||--|| wallets
 users ||--o{ orders
 orders ||--o{ return_requests
-orders |o--o{ wallet_transactions
-wallets ||--o{ wallet_transactions
+checkouts ||--o| orders : same id
 users ||--o{ chat_messages
 users ||--o{ reports
 users ||--o{ seller_reviews

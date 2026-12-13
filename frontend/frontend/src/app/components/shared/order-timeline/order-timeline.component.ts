@@ -31,7 +31,7 @@ const LABEL: Record<OrderStatus, string> = {
   COMPLETED: 'Completed',
   CANCELLED: 'Cancelled',
   REFUNDED: 'Refunded',
-  DISPUTED: 'Under review by Wovely',
+  DISPUTED: 'Disputed',
 };
 
 const BY: Record<TimelineActor, string> = {

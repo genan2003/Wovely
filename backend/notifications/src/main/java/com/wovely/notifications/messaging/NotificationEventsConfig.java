@@ -12,6 +12,7 @@ import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import com.wovely.common.events.DisputeChanged;
 import com.wovely.common.events.ListingModerated;
 import com.wovely.common.events.MessageSent;
 import com.wovely.common.events.OrderStatusChanged;
@@ -28,6 +29,7 @@ public class NotificationEventsConfig {
 
     public static final String ORDER_QUEUE = "notifications.order-status-changed";
     public static final String RETURN_QUEUE = "notifications.return-status-changed";
+    public static final String DISPUTE_QUEUE = "notifications.dispute-changed";
     public static final String LISTING_QUEUE = "notifications.listing-moderated";
     public static final String PENALTY_QUEUE = "notifications.penalty-applied";
     public static final String CHAT_QUEUE = "notifications.message-sent";
@@ -41,6 +43,7 @@ public class NotificationEventsConfig {
                 java.util.List.of(core, products, dlx));
         subscribe(all, ORDER_QUEUE, core, OrderStatusChanged.ROUTING_KEY, dlx);
         subscribe(all, RETURN_QUEUE, core, ReturnStatusChanged.ROUTING_KEY, dlx);
+        subscribe(all, DISPUTE_QUEUE, core, DisputeChanged.ROUTING_KEY, dlx);
         subscribe(all, PENALTY_QUEUE, core, PenaltyApplied.ROUTING_KEY, dlx);
         subscribe(all, CHAT_QUEUE, core, MessageSent.ROUTING_KEY, dlx);
         subscribe(all, LISTING_QUEUE, products, ListingModerated.ROUTING_KEY, dlx);

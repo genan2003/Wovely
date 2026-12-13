@@ -1,0 +1,165 @@
+<div class="wv-page">
+  @switch (page()) {
+    @case ('loading') {
+      <div class="loading" role="status">
+        <span class="visually-hidden">Loading the dispute</span>
+        <span class="wv-skeleton loading__title"></span>
+        <span class="wv-skeleton loading__body"></span>
+      </div>
+    }
+    @case ('missing') {
+      <h1 class="visually-hidden">Dispute</h1>
+      <app-empty-state icon="bi-search" title="This order isn’t available" message="It doesn’t exist, or it belongs to another account.">
+        <a class="btn btn-primary" routerLink="/products">Browse the catalog</a>
+      </app-empty-state>
+    }
+    @case ('failed') {
+      <h1 class="visually-hidden">Dispute</h1>
+      <app-empty-state icon="bi-cloud-slash" title="The dispute couldn’t be loaded" message="Check your connection and try again.">
+        <button type="button" class="btn btn-primary" (click)="retry()">Try again</button>
+      </app-empty-state>
+    }
+    @case ('ready') {
+      <a class="back" [routerLink]="back().link" [queryParams]="back().query"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ back().label }}</a>
+
+      @if (dispute(); as d) {
+        <header class="head">
+          <h1>Problem with order {{ d.orderNumber }}</h1>
+          <p>
+            <span class="wv-tag">{{ stateLabel[d.state] }}</span>
+            {{ reasonLabel[d.reason] }}, opened {{ d.openedAt | date: 'd MMM y' }}. Sold by {{ d.sellerName }} to {{ d.buyerName }}.
+          </p>
+        </header>
+
+        <div class="sides">
+          <aside class="now" [class.now--due]="can('CONTEST')" aria-labelledby="now-title">
+            <h2 id="now-title">{{ now()!.title }}</h2>
+            <p>{{ now()!.detail }}</p>
+            @if (can('REFUND')) {
+              <button type="button" class="btn btn-outline-danger" [disabled]="busy()" (click)="refund()">Refund {{ ron(d.refundableCents) }}</button>
+            }
+            @if (can('CONTEST')) {
+              <p class="hint">To contest, write your answer under the messages.</p>
+            }
+            @if (can('DECIDE')) {
+              <app-decide-dispute [refundableCents]="d.refundableCents" [busy]="busy()" (decided)="decide($event)" />
+            }
+            @if (can('WITHDRAW')) {
+              <button type="button" class="btn btn-outline-secondary" [disabled]="busy()" (click)="withdraw()">
+                {{ d.viewer === 'ADMIN' ? 'Release the order' : 'Withdraw the dispute' }}
+              </button>
+            }
+          </aside>
+
+          <div class="talk">
+            <div class="talk__head">
+              <h2 id="talk-title">Messages</h2>
+              @if (can('MESSAGE')) {
+                <button type="button" class="btn btn-link btn-sm" (click)="load()">Check for new ones</button>
+              }
+            </div>
+            <ol class="thread" aria-labelledby="talk-title">
+              @for (m of d.messages; track $index) {
+                <li class="entry" [attr.data-author]="m.author">
+                  <p class="entry__who">
+                    <strong>{{ m.authorName }}</strong>
+                    @if (m.author !== 'ADMIN') { <span>{{ role[m.author] }}</span> }
+                    <time [attr.datetime]="m.at">{{ m.at | date: 'd MMM, HH:mm' }}</time>
+                  </p>
+                  <p class="entry__text">{{ m.text }}</p>
+                  @if (m.photos.length) { <app-photo-gallery [photos]="m.photos" [strip]="true" /> }
+                </li>
+              }
+            </ol>
+
+            @if (decided() && d.explanation) {
+              <section class="decision" aria-labelledby="decision-title">
+                <span class="wv-selvedge" aria-hidden="true"></span>
+                <h2 id="decision-title">Wovely’s decision</h2>
+                <p class="entry__text">{{ d.explanation }}</p>
+                <time [attr.datetime]="d.decidedAt">{{ d.decidedAt | date: 'd MMM, HH:mm' }}</time>
+              </section>
+            }
+
+            @if (can('MESSAGE')) {
+              <form class="compose" [formGroup]="draft" (ngSubmit)="send(can('CONTEST'))" novalidate>
+                <div>
+                  <label class="form-label" for="message">{{ can('CONTEST') ? 'Your answer' : 'Write a message' }}</label>
+                  <textarea id="message" class="form-control" rows="4" maxlength="2000" formControlName="text"
+                    [attr.aria-invalid]="tried() && !text.value.trim() ? 'true' : null"
+                    [attr.aria-describedby]="tried() && !text.value.trim() ? 'message-error' : 'message-hint'"></textarea>
+                  @if (tried() && !text.value.trim()) {
+                    <p class="error" id="message-error">Write something first.</p>
+                  } @else {
+                    <p class="hint" id="message-hint">
+                      @if (can('CONTEST')) { Contesting passes the dispute to Wovely. A message alone doesn’t stop the deadline. }
+                      @else { {{ d.viewer === 'ADMIN' ? 'The buyer and the seller read this.' : 'The other side and Wovely read this.' }} }
+                    </p>
+                  }
+                </div>
+                <details class="more" [open]="photos().length > 0">
+                  <summary>Add photos</summary>
+                  <app-photo-uploader purpose="DISPUTE" label="Photos" [max]="maxPhotos" [cover]="false"
+                    hint="Date and location are removed from every photo, so write them down if they matter." example="e.g. The torn seam next to a ruler"
+                    [showErrors]="tried()" [(images)]="photos" (busyChange)="uploading.set($event)" />
+                </details>
+                <div class="compose__send">
+                  <button type="submit" class="btn btn-primary" [disabled]="busy() || uploading()">
+                    {{ uploading() ? 'Waiting for the photos…' : can('CONTEST') ? 'Contest' : 'Send' }}
+                  </button>
+                  @if (can('CONTEST')) {
+                    <button type="button" class="btn btn-outline-secondary" [disabled]="busy() || uploading()" (click)="send(false)">Send as a message</button>
+                  }
+                </div>
+              </form>
+            }
+          </div>
+        </div>
+
+        @if (d.state === 'WITHDRAWN' && reasons().length) {
+          <hr class="wv-stitch" />
+          <section aria-labelledby="again-title">
+            <h2 id="again-title">Is something still wrong?</h2>
+            <app-report-problem [reasons]="reasons()" [sellerName]="d.sellerName" [busy]="busy()" (report)="report($event)" />
+          </section>
+        }
+      } @else if (order()) {
+        @if (reasons().length) {
+          <header class="head">
+            <h1>Report a problem</h1>
+            <p>Order {{ order()!.orderNumber }} from {{ order()!.sellerName }}, {{ order()!.totalAmount | number: '1.2-2' }} RON.</p>
+          </header>
+          <app-report-problem [reasons]="reasons()" [sellerName]="order()!.sellerName" [busy]="busy()" (report)="report($event)" />
+        } @else {
+          <h1 class="head">Order {{ order()!.orderNumber }}</h1>
+          @if (!isBuyer()) {
+            <app-empty-state icon="bi-check2-circle" title="No problem was reported" message="If the buyer reports one, it appears here." />
+          } @else if (missingFrom()) {
+            <app-empty-state icon="bi-truck" title="Your parcel still has time"
+              [message]="'You can report it missing from ' + (missingFrom() | date: 'd MMM, HH:mm') + '.'" />
+          } @else {
+            <app-empty-state icon="bi-calendar-x" title="This order can’t be reported now"
+              message="You can report a problem when a parcel is late, or in the 30 days after delivery. A return has to be decided first." />
+          }
+        }
+      }
+
+      @if (order(); as o) {
+        <details class="order" [open]="dispute()?.viewer === 'ADMIN'">
+          <summary>The order</summary>
+          <div class="order__parts">
+            <ul>
+              @for (item of o.items; track $index) {
+                <li>{{ item.quantity }} × {{ item.productName }}, {{ item.price | number: '1.2-2' }} RON</li>
+              }
+              @if (o.deliveryFee) { <li>Delivery, {{ o.deliveryFee | number: '1.2-2' }} RON</li> }
+              <li><strong>Total {{ o.totalAmount | number: '1.2-2' }} RON</strong></li>
+              @if (o.trackingNumber) { <li>Tracking number {{ o.trackingNumber }}</li> }
+            </ul>
+            <app-order-timeline [timeline]="o.timeline" [status]="o.status" [label]="'Progress of order ' + o.orderNumber" />
+          </div>
+        </details>
+      }
+    }
+  }
+</div>

@@ -11,9 +11,9 @@ export interface Toast {
 
 const LIFETIME_MS: Record<ToastTone, number> = { success: 4000, info: 5000, error: 8000 };
 
-/** The message the API returned, or `fallback` when it has none we can show. */
+/** The message the API returned, or `fallback` when it has none we can show (status 0 is the browser's own error). */
 export function apiErrorMessage(err: unknown, fallback: string): string {
-  const message = err instanceof HttpErrorResponse ? err.error?.message : undefined;
+  const message = err instanceof HttpErrorResponse && err.status !== 0 ? err.error?.message : undefined;
   return typeof message === 'string' && message.trim() ? message : fallback;
 }
 

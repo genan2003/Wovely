@@ -16,7 +16,7 @@ would mean running unpatched storage, which CLAUDE.md §5 rules out.
 
 ## Decision
 1. **A media service** (`backend/media`, :8084) owns uploads. Metadata lives in the `media` collection: owner,
-   purpose (`LISTING` sellers only, `REVIEW`, `AVATAR`, `CHAT`), status, dimensions and a SHA-256.
+   purpose (`LISTING` sellers only, `REVIEW`, `AVATAR`, `CHAT`, `DISPUTE` (private evidence, PLAN.md 9.2)), status, dimensions and a SHA-256.
 2. **Garage v2.5.0** stores the bytes in one private bucket, `wovely-media`. Garage is a small single-binary
    S3 store built for self-hosting. It covers everything needed here: pre-signed URLs, lifecycle `Expiration`,
    path-style addressing. With `server --single-node --default-bucket`, it lays out the node and creates the

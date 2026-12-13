@@ -112,6 +112,55 @@
                 },
                 "type": "object"
             },
+            "LookupRequest": {
+                "properties": {
+                    "mediaId": {
+                        "maxLength": 64,
+                        "minLength": 0,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "mediaId"
+                ],
+                "type": "object"
+            },
+            "Match": {
+                "properties": {
+                    "images": {
+                        "items": {
+                            "additionalProperties": {},
+                            "type": "object"
+                        },
+                        "type": "array"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "price": {
+                        "type": "number"
+                    },
+                    "priceCents": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "productId": {
+                        "type": "string"
+                    },
+                    "similarity": {
+                        "format": "double",
+                        "type": "number"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "stockQuantity": {
+                        "format": "int32",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
             "Range": {
                 "properties": {
                     "count": {
@@ -128,6 +177,25 @@
                     "to": {
                         "format": "double",
                         "type": "number"
+                    }
+                },
+                "type": "object"
+            },
+            "Result": {
+                "properties": {
+                    "matches": {
+                        "items": {
+                            "$ref": "#/components/schemas/Match"
+                        },
+                        "type": "array"
+                    },
+                    "method": {
+                        "enum": [
+                            "EMBEDDING",
+                            "PHASH",
+                            "NONE"
+                        ],
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -433,6 +501,36 @@
                 },
                 "tags": [
                     "search-controller"
+                ]
+            }
+        },
+        "/api/search/photo-lookup": {
+            "post": {
+                "operationId": "lookup",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LookupRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Result"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "tags": [
+                    "photo-lookup-controller"
                 ]
             }
         },

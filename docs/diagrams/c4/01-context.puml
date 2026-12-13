@@ -2,7 +2,7 @@
 !include <C4/C4_Context>
 title Wovely — system context (C4 level 1)
 
-' Derived from: README.md, .env.example, wovely services/{WalletService,EcoCarrierService}, products models/Product
+' Derived from: README.md, .env.example, wovely services/EcoCarrierService, payments services/LedgerService, products models/Product
 LAYOUT_WITH_LEGEND()
 
 Person(buyer, "Buyer", "ROLE_USER. Browses, pays from a wallet, reviews, chats, returns")
@@ -19,7 +19,7 @@ Rel(buyer, images, "Loads product photos", "HTTPS")
 
 note right of wovely
   No external payment or carrier yet: the wallet
-  (WalletService) and the shipping labels
-  (EcoCarrierService) are simulated in the core service.
+  (payments service) and the shipping labels
+  (EcoCarrierService, core) are simulated.
 end note
 @enduml

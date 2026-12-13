@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { CreateOrderRequest, Order, UpdateOrderRequest } from '../models/order.model';
 import { environment } from '../../environments/environment';
+import { IdempotentHttp } from './idempotent-http';
 
 const API_URL = environment.apiUrl + '/orders';
 const SELLER_API = environment.apiUrl + '/seller';
@@ -12,13 +13,14 @@ const SELLER_API = environment.apiUrl + '/seller';
 })
 export class OrderService {
     private http = inject(HttpClient);
+    private idempotent = inject(IdempotentHttp);
 
     /**
      * Create a new order (Checkout).
-     * This triggers real-time stock deduction.
+     * This triggers real-time stock deduction. Safe to retry: see IdempotentHttp.
      */
     createOrder(order: CreateOrderRequest): Observable<Order> {
-        return this.http.post<Order>(API_URL, order);
+        return this.idempotent.post<Order>(API_URL, order);
     }
 
     /**

@@ -11,6 +11,7 @@ interface Row { type: NotificationType; label: string; hint: string; sellerOnly?
 const ROWS: Row[] = [
   { type: 'ORDER_UPDATE', label: 'Orders', hint: 'New, confirmed, shipped, delivered and cancelled orders' },
   { type: 'RETURN_UPDATE', label: 'Returns', hint: 'Return requests and their outcome' },
+  { type: 'DISPUTE_UPDATE', label: 'Disputes', hint: 'Reported problems, answers and decisions' },
   { type: 'LISTING_MODERATION', label: 'Listing reviews', hint: 'When a listing is approved or needs changes',
     sellerOnly: true },
   { type: 'ACCOUNT', label: 'Account notices', hint: 'Warnings, suspensions and reinstatement' },

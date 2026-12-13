@@ -1,0 +1,72 @@
+@startuml payments-ledger
+!include ../_theme.puml
+title Payments ledger — PostgreSQL schema (PLAN.md 8.4, ADR 0010)
+
+' Derived from: backend/payments/src/main/resources/db/migration/V1__ledger.sql, V2__ledger_opening.sql
+hide circle
+left to right direction
+
+entity operations {
+  * operation_key : text <<PK>>
+  --
+  * request : text
+  answer : text (JSON)
+  * created_at
+}
+entity entries {
+  * id <<PK>>
+  --
+  * operation_key <<FK>>
+  * type : TOP_UP | PAYMENT | PAYOUT | REFUND | PAYOUT_REVERSAL | ADJUSTMENT
+  order_id <<indexed>>
+  description
+  * imported : boolean
+  * occurred_at
+}
+entity postings {
+  * id <<PK>>
+  --
+  * entry_id <<FK>>
+  * account_id <<FK>>
+  * amount_cents (signed, not 0)
+  * balance_after_cents (set by trigger)
+  <<unique>> (entry_id, account_id)
+}
+entity accounts {
+  * id <<PK>>
+  --
+  * kind : AVAILABLE | ESCROW | TOPUP_CLEARING | FEES | MIGRATION_ADJUSTMENT
+  * owner_id (user, order or "platform")
+  * balance_cents
+  <<unique>> (kind, owner_id)
+}
+entity order_payments {
+  * order_id <<PK>>
+  --
+  order_number, buyer_id, seller_id
+  * paid_cents, refunded_cents, released_cents
+  * status : OPEN | VOIDED
+  <<check>> refunded + released <= paid
+}
+
+entity ledger_state {
+  one row
+  --
+  opened_at (null: closed, waiting for the import)
+}
+
+operations ||--o{ entries
+entries ||--|{ postings : at least 2, sum = 0
+accounts ||--o{ postings
+order_payments ||..o| accounts : ESCROW balance =\npaid - refunded - released
+
+note bottom of postings
+  Append-only, like entries.
+  Inserting one moves the account's balance;
+  nothing else can.
+end note
+note bottom of accounts
+  AVAILABLE may only go below 0 through a
+  payout reversal (or an import); ESCROW never.
+end note
+@enduml

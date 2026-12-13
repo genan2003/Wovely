@@ -1,0 +1,66 @@
+:host { display: block; }
+h2 { font-size: var(--wv-text-lg); margin: 0; }
+.back { display: inline-block; margin-bottom: var(--wv-space-4); color: var(--wv-ink-soft); font-size: var(--wv-text-sm); }
+.head { margin-bottom: var(--wv-space-6); overflow-wrap: anywhere; }
+.head p { margin: var(--wv-space-2) 0 0; color: var(--wv-ink-soft); max-width: 70ch; }
+.head .wv-tag { margin-right: var(--wv-space-2); }
+.hint, .error { margin: var(--wv-space-1) 0 0; font-size: var(--wv-text-sm); color: var(--wv-ink-soft); }
+.error { color: var(--wv-danger); }
+
+.sides { display: grid; gap: var(--wv-space-6); }
+.sides > * { min-width: 0; }
+
+/* Whose turn it is. Comes first on a phone, beside the messages on wider screens. */
+.now {
+  display: grid; gap: var(--wv-space-3); justify-items: start; align-self: start;
+  padding: var(--wv-space-5); background: var(--wv-surface); border-left: 4px solid var(--wv-primary); border-radius: 0 var(--wv-radius-m) var(--wv-radius-m) 0;
+}
+.now p { margin: 0; }
+.now--due { border-left-color: var(--wv-danger); }
+.now app-decide-dispute { width: 100%; padding-top: var(--wv-space-2); }
+
+.talk__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--wv-space-2); margin-bottom: var(--wv-space-4); }
+.talk__head .btn { padding-inline: 0; }
+
+/* One thread in two dyes: indigo stitches for the buyer, weld for the seller, plain ink for Wovely */
+.thread { list-style: none; margin: 0; padding: 0; max-width: 46rem; }
+.entry {
+  --stitch: var(--wv-ink-soft);
+  position: relative; padding: 0 0 var(--wv-space-5) var(--wv-space-5);
+}
+.entry[data-author='BUYER'] { --stitch: var(--wv-primary); }
+.entry[data-author='SELLER'] { --stitch: var(--wv-rating); }
+.entry::before {
+  content: ''; position: absolute; left: 0; top: 0.35rem; bottom: -0.35rem; width: 3px;
+  background: repeating-linear-gradient(to bottom, var(--stitch) 0 10px, transparent 10px 15px);
+}
+.entry:last-child::before { bottom: var(--wv-space-4); }
+.entry__who { display: flex; flex-wrap: wrap; gap: 0 var(--wv-space-2); align-items: baseline; margin: 0 0 var(--wv-space-1); }
+.entry__who span, .entry__who time, .decision time { font-size: var(--wv-text-sm); color: var(--wv-ink-soft); }
+.entry__who time { margin-left: auto; }
+.entry__text { margin: 0 0 var(--wv-space-3); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 65ch; }
+
+.decision { max-width: 46rem; margin-top: var(--wv-space-2); padding-bottom: var(--wv-space-4); background: var(--wv-surface); }
+.decision > :not(.wv-selvedge) { margin-inline: var(--wv-space-5); }
+.decision h2 { margin-block: var(--wv-space-4) var(--wv-space-2); }
+
+.compose { display: grid; gap: var(--wv-space-4); max-width: 46rem; padding-top: var(--wv-space-5); border-top: 2px dashed var(--wv-line-strong); }
+.compose__send { display: flex; flex-wrap: wrap; gap: var(--wv-space-3); }
+summary { cursor: pointer; font-weight: 600; min-height: 2rem; }
+summary:focus-visible, .back:focus-visible { outline: 3px solid var(--wv-focus); outline-offset: 3px; }
+.more app-photo-uploader { margin-top: var(--wv-space-3); }
+
+.order { margin-top: var(--wv-space-7); padding-top: var(--wv-space-4); border-top: 1px solid var(--wv-line); }
+.order__parts { display: grid; gap: var(--wv-space-5); padding-top: var(--wv-space-3); }
+.order ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--wv-space-1); align-content: start; overflow-wrap: anywhere; }
+
+.loading { display: grid; gap: var(--wv-space-5); }
+.loading__title { height: 2.5rem; max-width: 24rem; }
+.loading__body { height: 16rem; }
+
+@media (min-width: 62rem) {
+  .sides { grid-template-columns: minmax(0, 1fr) 22rem; column-gap: var(--wv-space-7); }
+  .now { grid-column: 2; grid-row: 1; position: sticky; top: var(--wv-space-5); }
+  .talk { grid-column: 1; grid-row: 1; }
+  .order__parts { grid-template-columns: 1fr 1fr; }
+}

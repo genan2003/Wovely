@@ -46,7 +46,7 @@ describe('buildSteps', () => {
 
   it('shows nothing ahead while Wovely reviews a dispute', () => {
     const steps = buildSteps([placed, entry(OrderStatus.DISPUTED, OrderStatus.SHIPPED, 4, { actor: 'ADMIN' })], OrderStatus.DISPUTED);
-    expect(steps.at(-1)).toMatchObject({ label: 'Under review by Wovely', state: 'current', by: 'by Wovely support' });
+    expect(steps.at(-1)).toMatchObject({ label: 'Disputed', state: 'current', by: 'by Wovely support' });
     expect(steps).toHaveLength(2);
   });
 

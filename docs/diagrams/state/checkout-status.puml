@@ -1,0 +1,27 @@
+@startuml checkout-status
+!include ../_theme.puml
+title Checkout lifecycle (Checkout.State, PLAN.md 8.4)
+
+' Derived from: wovely checkout/{Checkout,CheckoutStore,CheckoutSaga,CheckoutRecoveryJob}
+hide empty description
+
+[*] --> RESERVING : order priced and validated
+RESERVING --> HOLDING : all stock reserved
+HOLDING --> CONFIRMING : payments holds the money
+CONFIRMING --> DONE : order stored
+RESERVING --> COMPENSATING : no stock, no answer,\nor abandoned for 2 min
+HOLDING --> COMPENSATING : no money, no answer,\nor abandoned for 2 min
+COMPENSATING --> COMPENSATING : a service is away: repeated
+COMPENSATING --> FAILED : money voided, stock undone
+DONE --> [*]
+FAILED --> [*]
+
+note right of CONFIRMING
+  Point of no return: the buyer has paid,
+  so the order is placed whatever happens
+end note
+note left of COMPENSATING
+  Every step is one atomic "from X to Y" update:
+  the request and the recovery job can't both decide
+end note
+@enduml

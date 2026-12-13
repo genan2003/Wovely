@@ -14,6 +14,7 @@ class InventoryItem {
   --
   version : Long
   outboxPending : Boolean
+  recentOps : last 500 {op, kind, quantity}
 }
 class Inventory {
   id, sellerId, sellerName
@@ -21,8 +22,9 @@ class Inventory {
 }
 class StockLedger <<service>> {
   init(productId, sellerId, quantity, ...)
-  reserve(productId, sellerId, quantity)
-  release(productId, sellerId, quantity)
+  reserve(productId, sellerId, quantity, operationId?)
+  release(productId, sellerId, quantity, operationId?)
+  undo(productId, sellerId, operationId)
   restock(productId, sellerId, quantity)
   setLevel(productId, sellerId, quantity)
   deactivate(productId, sellerId)
@@ -38,5 +40,6 @@ StockLedger ..> StockChanged : relayed by StockEventRelay
 note bottom of StockLedger
   Each change is one atomic findAndModify:
   a stock guard, version +1 and outboxPending = true.
+  With an operation id, a repeat changes nothing.
 end note
 @enduml

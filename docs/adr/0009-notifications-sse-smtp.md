@@ -72,3 +72,8 @@ core logs it and the user asks again (banner, forgot-password page). The forgot-
 executor off the request thread, so the answer and its timing are the same for unknown addresses. The gateway gives
 `/api/auth/forgot-password` and `/api/user/me/{verification-email,email}` their own bucket: one request per client every
 10 s. Verified state reaches other services as the `ev` access-token claim (`JwtPrincipal.emailVerified`; absent = true).
+
+## Amendment (2026-12-14) — disputes (PLAN.md 9.2)
+`DisputeChanged` (exchange `wovely.core`, `order.dispute-changed`, from the order's outbox) has its own queue and the preference
+type `DISPUTE_UPDATE` (inbox and email by default). `OrderStatusChanged` into or out of `DISPUTED` notifies nobody, because a
+withdrawn dispute would announce a second delivery. Messages are announced at most once an hour per author.
